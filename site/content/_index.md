@@ -7,48 +7,48 @@ blurb:
   gmImage: /img/松男さん.jpg
 banner: ただいま 4年生　～　1年生大募集中！！まずは体験からどうですか？インスタも随時更新！お申し込み・お問い合わせはお気軽にどうぞ！！
 schedule:
-  - date: 2026-11-28
+  - date: 2026-12-05
     team: A
-    time: 8:00〜16:50
-    description: 午前：練習　　午後：ふれあい決勝トーナメントVS逢妻ファイターズ　14:30〜
-    location_text: 練習：上郷コミニティセンター　　試合：小清水小学校
+    time: 8:00〜16:30
+    description: 練習　　
+    location_text: 高嶺小
     location_url: 　
   - team: A
-    date: 2026-11-29
-    time: 6:50〜16:00
-    description: スポーツフェスタ
-    location_text: トヨタスポーツセンター
+    date: 2026-12-06
+    time: 7:20～16:30
+    description: 午前：ひまわり開会式　午後：練習
+    location_text: 午前：豊田市運動公園野球場　午後：高嶺小
     location_url: ""
   - team: B
-    date: 2026-11-28
-    time: 8:300〜16:30
+    date: 2026-12-05
+    time: 8:30～16:30
     description: 練習
-    location_text: 畝部小学校
+    location_text: 上郷コミュニティセンター
   - team: B
-    date: 2026-11-29
-    time: 7:45〜16:30
-    description: 午前：ふれあい決勝トーナメントVS清水ファイターズ　　午後：練習
-    location_text: 試合：東郷町兵庫小学校　練習：畝部小学校
-  - date: 2026-11-28
+    date: 2026-12-06
+    time: 7:45〜16:00
+    description: 練習試合（午前/午後）vs三河スターズ（アウェイ）
+    location_text: アウェイ（会場未定）
+  - date: 2026-12-05
     team: C
-    time: 8:30〜16:15
-    description: 練習　　
+    time: 8:30〜16:00
+    description: 午前：練習　午後：ふれあい決勝T１回戦vs松平ニューボーイズ（１４時試合開始）
     location_text: "寿恵野小学校     "
-  - date: 2026-11-29
+  - date: 2026-12-06
     team: C
     time: 8:30〜16:15
     description: 練習
     location_text: 寿恵野小学校
   - team: D
-    date: 2026-11-28
-    time: 1年生：8:30〜12:00     2.3年生： 8:30〜16:00
-    description: 練習
-    location_text: 全学年：寿恵野小学校　　
+    date: 2026-12-05
+    time: 1年生：8:30〜12:00     2.3年生： 11:00～16:00
+    description: １年生：練習　２．３年生：ふれあい決勝T１回戦vs長久手少年野球クラブ（１４時試合開始）
+    location_text: １年生：寿恵小　２．３年生：長久手南小
   - team: D
-    date: 2026-11-29
-    time: 1年生：8:30〜12:00　　2.3年生：7:15〜16:00
-    description: "1年生：練習       2.3年生：ふれあいVSイーグルスジュニア  10:00〜     "
-    location_text: 1年生：東グラウンド　　2.3年生：試合：三好ヶ丘小学校　練習：東グラウンド
+    date: 2026-12-06
+    time: 1年生：8:30〜12:00　　2.3年生：8:30〜16:00
+    description: 全学年：練習
+    location_text: 全学年：寿恵野小
 info:
   title: 一緒に野球やろうよ！！大・大・大募集❗❗
   content: |-
