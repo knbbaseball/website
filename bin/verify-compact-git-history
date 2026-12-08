@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Run from the original website checkout. Never rewrites history or pushes.
+set -euo pipefail
+export LC_ALL=C GIT_OPTIONAL_LOCKS=0
+umask 077
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+pass() { printf 'PASS: %s\n' "$*"; }
+usage() {
+  cat <<'USAGE'
+Usage (from the original main checkout):
+  verify-compact-git-history pre  BACKUP OUTPUT OPTIMIZATION_COMMIT
+  verify-compact-git-history post BACKUP OUTPUT
+
+pre: verify backup, live remote refs, clean main, output path, and dry-run.
+post: verify the above baseline, isolated output, exact tree, commit/merge
+      counts, Git integrity, and a production-mode Hugo build.
+No push, fetch, history rewrite, ref deletion, or garbage collection.
+USAGE
+}
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+mode=${1:-}
+case "$mode" in
+  pre) [[ $# == 4 ]] || { usage >&2; exit 2; } ;;
+  post) [[ $# == 3 ]] || { usage >&2; exit 2; } ;;
+  *) usage >&2; exit 2 ;;
+esac
+for name in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS; do
+  [[ ! -v $name ]] || fail "Unset $name first"
+done
+source=$(git rev-parse --show-toplevel)
+source=$(cd "$source" && pwd -P)
+backup=$(cd "$2" && pwd -P) || fail 'Backup directory does not exist'
+[[ ! -L $3 ]] || fail 'Output must not be a symlink'
+parent=$(cd "$(dirname "$3")" && pwd -P) || fail 'Output parent does not exist'
+output=$parent/$(basename "$3")
+if [[ -d $output ]]; then output=$(cd "$output" && pwd -P); fi
+separate() { [[ $1 != "$2" && $1 != "$2/"* && $2 != "$1/"* ]]; }
+separate "$source" "$backup" && separate "$source" "$output" && separate "$backup" "$output" || fail 'Source, backup and output must be separate'
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+trap 'echo "Verification failed; do not publish." >&2' ERR
+
+# Refuse incomplete or externally backed repositories.
+complete() {
+  local repo=$1 common
+  [[ $(git -C "$repo" rev-parse --is-shallow-repository) == false ]] || fail "Shallow repository: $repo"
+  common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)
+  [[ ! -e $common/info/grafts && ! -e $common/objects/info/alternates ]] || fail "Grafts or alternates: $repo"
+  [[ -z $(git -C "$repo" for-each-ref refs/replace) ]] || fail "Replacement refs: $repo"
+  if compgen -G "$common/objects/pack/*.promisor" >/dev/null; then fail "Partial clone: $repo"; fi
+}
+check_remote() {
+  git -C "$source" ls-remote --refs origin > "$work/live-unsorted"
+  sort "$work/live-unsorted" > "$work/live"
+  git -C "$backup" for-each-ref --format='%(objectname)%09%(refname)' > "$work/backup-unsorted"
+  sort "$work/backup-unsorted" > "$work/backup"
+  if ! diff -u "$work/backup" "$work/live"; then fail 'Remote refs differ from backup; stop and reconcile changes'; fi
+  [[ $(git -C "$source" rev-parse 'refs/heads/main^{commit}') == "$old" ]] || fail 'Local main moved'
+  pass 'Live remote refs match backup; source main unchanged'
+}
+[[ $(git -C "$source" symbolic-ref --quiet --short HEAD) == main ]] || fail 'Run from the original main branch'
+[[ -z $(git -C "$source" status --porcelain --untracked-files=all) ]] || fail 'Original checkout is dirty'
+complete "$source"
+[[ $(git -C "$backup" rev-parse --is-bare-repository) == true ]] || fail 'Backup must be bare'
+complete "$backup"
+old=$(git -C "$backup" rev-parse 'refs/heads/main^{commit}')
+check_remote
+[[ $(git -C "$source" rev-parse 'refs/remotes/origin/main^{commit}') == "$old" ]] || fail 'origin/main tracking ref differs; reconcile before proceeding'
+pass 'Source main, origin/main and backup main match'
+git -C "$backup" fsck --full --no-dangling
+pass 'Backup object integrity'
+
+if [[ $mode == pre ]]; then
+  [[ ! -e $output ]] || fail 'Output already exists; choose a new path'
+  [[ -x $source/bin/compact-git-history ]] || fail 'Missing executable bin/compact-git-history'
+  git -C "$source" merge-base --is-ancestor "$4" "$old" || fail 'Optimization commit is not an ancestor of main'
+  "$source/bin/compact-git-history" --commit "$4" --dry-run
+  printf '\nDisk availability (review space for clone, checkout, repack and temporary files):\n'
+  df -h "$parent" "${TMPDIR:-/tmp}"
+  check_remote
+  printf '\nPRE-CHECK PASSED. Review disk space and keep CMS editing suspended.\n'
+  exit 0
+fi
+
+[[ -d $output ]] || fail 'Output directory does not exist'
+[[ $(git -C "$output" rev-parse --show-toplevel) == "$output" ]] || fail 'Output must be its own checkout'
+complete "$output"
+[[ $(git -C "$output" symbolic-ref --quiet --short HEAD) == main ]] || fail 'Output must have main checked out'
+[[ -z $(git -C "$output" remote) ]] || fail 'Output must have no configured remote'
+[[ $(git -C "$output" for-each-ref --format='%(refname)') == refs/heads/main ]] || fail 'Unexpected refs in output'
+[[ -z $(git -C "$output" status --porcelain --untracked-files=all) ]] || fail 'Output checkout is dirty'
+new=$(git -C "$output" rev-parse 'refs/heads/main^{commit}')
+[[ $new != "$old" ]] || fail 'Output main was not rewritten'
+tree=$(git -C "$source" rev-parse 'refs/heads/main^{tree}')
+[[ $(git -C "$output" rev-parse 'refs/heads/main^{tree}') == "$tree" ]] || fail 'Latest tree differs'
+pass "Exact current tree: $tree"
+for kind in all merges; do
+  args=(--count)
+  [[ $kind != merges ]] || args+=(--merges)
+  n=$(git -C "$source" rev-list "${args[@]}" "$old")
+  [[ $(git -C "$output" rev-list "${args[@]}" "$new") == "$n" ]] || fail "$kind commit count differs"
+  pass "$kind commit count: $n"
+done
+git -C "$output" fsck --full --no-dangling
+pass 'Rewritten object integrity'
+printf '\nStorage (original and backup may include other refs):\n'
+du -sh "$source/.git" "$backup" "$output/.git"
+for repo in "$source" "$backup" "$output"; do
+  printf '\n%s\n' "$repo"
+  git -C "$repo" count-objects -vH
+done
+command -v hugo >/dev/null || fail 'Hugo is required for the post-check'
+# Match the repository production build settings and keep generated files in scratch storage.
+(cd "$output" && HUGO_ENV=production HUGO_ENABLEGITINFO=true HUGO_RESOURCEDIR="$work/resources" hugo -s site --destination "$work/public" --cacheDir "$work/cache")
+[[ -s $work/public/index.html ]] || fail 'Hugo did not generate index.html'
+[[ -z $(git -C "$output" status --porcelain --untracked-files=all) ]] || fail 'Hugo changed tracked/unignored output files'
+[[ $(git -C "$output" rev-parse 'refs/heads/main^{commit}') == "$new" ]] || fail 'Output main moved'
+pass 'Production-mode Hugo build'
+check_remote
+printf '\nOld main: %s\nNew main: %s\nPOST-CHECK PASSED.\n' "$old" "$new"
+printf 'Still review visual output, remote branch/tag/PR refs and protection settings before publishing. No push performed.\n'

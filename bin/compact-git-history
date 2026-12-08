@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 PREFIX = b"site/content/img/"
+HISTORY_PREFIXES = (PREFIX, b"site/content/images/")
 JPEG = (b".jpg", b".jpeg")
 
 
@@ -54,8 +55,8 @@ def plan(repo, commit, tip):
     current = tree_entries(repo, tip)
     ancestor = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
                                commit, tip]).returncode
-    if ancestor not in (0, 1):
-        fail("Cannot establish commit ancestry")
+    if ancestor != 0:
+        fail("Optimization commit must be an ancestor of main; preserve the image-only commit when merging")
     mapping = {}
     paths = []
     for meta, path in zip(items[::2], items[1::2]):
@@ -64,8 +65,6 @@ def plan(repo, commit, tip):
                 or oldmode not in (b"100644", b"100755") or not path.startswith(PREFIX)
                 or not path.lower().endswith(JPEG)):
             fail(f"Commit is not image-only: {os.fsdecode(path)!r}")
-        if ancestor and current.get(path) != new:
-            fail("Commit is not an ancestor of main and its optimized paths do not all match main")
         if old in mapping and mapping[old] != new:
             fail("One original blob has conflicting replacements")
         mapping[old] = new
@@ -85,7 +84,7 @@ def plan(repo, commit, tip):
         if sizes[new] >= sizes[old] or sizes[new] > 500 * 1024:
             fail(f"Replacement must be smaller and at most 500 KiB: {new.decode()}")
     for path, blob in current.items():
-        if path.startswith(PREFIX) and path.lower().endswith(JPEG) and blob in mapping:
+        if path.startswith(HISTORY_PREFIXES) and path.lower().endswith(JPEG) and blob in mapping:
             fail(f"Original blob is still used by current main: {os.fsdecode(path)!r}")
     # Only replacements reachable from main can be referenced in the isolated clone.
     reachable = set(git(repo, "rev-list", "--objects", "--no-object-names", tip).splitlines())
@@ -125,7 +124,7 @@ def rewrite_stream(source, dest, mapping):
             # Git quotes unusual filenames; ASCII prefix and suffix stay literal.
             unquoted = path[1:-1] if path.startswith(b'"') and path.endswith(b'"') else path
             if (mode in (b"100644", b"100755") and old in mapping
-                    and unquoted.startswith(PREFIX) and unquoted.lower().endswith(JPEG)):
+                    and unquoted.startswith(HISTORY_PREFIXES) and unquoted.lower().endswith(JPEG)):
                 line = b"M " + mode + b" " + mapping[old] + b" " + path + b"\n"
                 count += 1
         elif line == b"done\n":
@@ -142,6 +141,7 @@ def pack_size(repo):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, help="Source checkout (default: repository containing this script)")
     parser.add_argument("--commit", required=True, help="Single-parent image-only optimization commit")
     parser.add_argument("--apply", action="store_true", help="Create and rewrite an isolated clone")
     parser.add_argument("--dry-run", action="store_true", help="Read-only analysis (default)")
@@ -156,19 +156,20 @@ def main():
                                          "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
                                          "GIT_NAMESPACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")):
         fail("Unset Git repository/config override environment variables before running")
-    repo = Path(git(Path(__file__).resolve().parent, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    repo = Path(git(args.source or Path(__file__).resolve().parent, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     # Reject shallow sources, replacement objects, grafts and partial clones.
     if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
         fail("Use a complete repository, not a shallow clone")
     if git(repo, "for-each-ref", "refs/replace").strip():
         fail("Remove replacement refs from the source before analysis")
     common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
-    if (common / "info/grafts").exists() or list((common / "objects/pack").glob("*.promisor")):
-        fail("Grafted or partial repositories are unsupported")
+    if (common / "info/grafts").exists() or (common / "objects/info/alternates").exists() or list((common / "objects/pack").glob("*.promisor")):
+        fail("Grafted, alternate-backed or partial repositories are unsupported")
     tip = oid(repo, "refs/heads/main^{commit}")
     commit = oid(repo, args.commit + "^{commit}")
     original_tree = oid(repo, tip + "^{tree}")
     original_count = git(repo, "rev-list", "--count", tip).strip()
+    print("Historical JPEG scope: site/content/img/, site/content/images/", flush=True)
     print(f"Source main: {tip}\nSource tree: {original_tree}\nOptimization commit: {commit}", flush=True)
     mapping = plan(repo, commit, tip)
     if not args.apply:

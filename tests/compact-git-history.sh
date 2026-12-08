@@ -62,13 +62,27 @@ if bin/compact-git-history --commit "$opt" --apply --output "$out" --backup "$ba
 # A second repository verifies actual pruning when there are no other references.
 repo2=$work/source2; git init -q -b main "$repo2"; cd "$repo2"
 git config user.name Test; git config user.email test@example.invalid
-mkdir -p bin site/content/img; cp "$script" bin/
-cp "$repo/other/untouched.jpg" site/content/img/a.jpg
+mkdir -p bin site/content/img site/content/images; cp "$script" bin/
+cp "$repo/other/untouched.jpg" "site/content/images/旧 photo.jpg"
 git add .; git commit -qm original
-old2=$(git rev-parse HEAD:site/content/img/a.jpg)
+old2=$(git rev-parse "HEAD:site/content/images/旧 photo.jpg")
+git mv "site/content/images/旧 photo.jpg" site/content/img/a.jpg
+git commit -qm "move image directory"
 cp "$repo/$photo" site/content/img/a.jpg; git add .; git commit -qm optimize
 opt2=$(git rev-parse HEAD)
 git clone -q --mirror --no-local "$repo2" "$work/backup2.git"
-bin/compact-git-history --commit "$opt2" --apply --output "$work/out2" --backup "$work/backup2.git"
+"$script" --source "$repo2" --commit "$opt2" --apply --output "$work/out2" --backup "$work/backup2.git"
+first2=$(git -C "$work/out2" rev-list --max-parents=0 main)
+[[ $(git -C "$work/out2" rev-parse "$first2:site/content/images/旧 photo.jpg") == $(git rev-parse HEAD:site/content/img/a.jpg) ]]
+[[ $(git -C "$work/out2" rev-parse "main^{tree}") == $(git rev-parse "main^{tree}") ]]
 if git -C "$work/out2" cat-file -e "$old2" 2>/dev/null; then echo 'old object retained' >&2; exit 1; fi
-echo 'PASS: isolated rewrite, exact tip tree, merge topology, message integrity, scoped replacements, backup, guards and physical pruning'
+# The rewritten optimization commit is intentionally empty; never reuse it.
+rewritten_opt=$(git -C "$work/out2" log --format=%H --grep='^optimize$' main)
+if "$script" --source "$work/out2" --commit "$rewritten_opt" --dry-run; then echo 'accepted already compacted commit' >&2; exit 1; fi
+# A valid-looking image-only commit not merged into main must be rejected.
+git switch -q -c unmerged
+printf 'smaller' > site/content/img/a.jpg
+git add site/content/img/a.jpg; git commit -qm unmerged
+if "$script" --source "$repo2" --commit HEAD --dry-run; then echo 'accepted unmerged optimization commit' >&2; exit 1; fi
+git switch -q main
+echo 'PASS: isolated rewrite, exact tip tree, merge topology, message integrity, historical directory migration, scoped replacements, backup, guards and physical pruning'

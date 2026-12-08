@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Read-only follow-up audit. Run from the original website checkout.
+set -euo pipefail
+export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
+umask 077
+exec python3 - "$@" <<'PY'
+import argparse
+import collections
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+P = argparse.ArgumentParser(description='Audit surviving optimized-image originals and publication risks; no writes or push.')
+P.add_argument('backup', type=Path)
+P.add_argument('output', type=Path)
+P.add_argument('commit', help='Original image-only optimization commit')
+P.add_argument('--details', action='store_true', help='Print all surviving blob/path records as JSON lines')
+P.add_argument('--github', action='store_true', help='Read branch rules and open PRs using authenticated gh CLI')
+args = P.parse_args()
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def git(repo, *argv, **kw):
+    return subprocess.check_output(['git', '-C', str(repo), *argv], **kw)
+
+
+def oid(repo, ref):
+    return git(repo, 'rev-parse', '--verify', ref).strip()
+
+
+def refs(repo):
+    return dict(tuple(x.split(b'\t', 1)) for x in git(repo, 'for-each-ref', '--format=%(refname)%09%(objectname)').splitlines())
+
+
+def live_refs(repo):
+    return {ref: sha for sha, ref in (x.split(b'\t', 1) for x in git(repo, 'ls-remote', '--refs', 'origin').splitlines())}
+
+
+def reachable(repo, ref):
+    return set(git(repo, 'rev-list', '--objects', '--no-object-names', ref).splitlines())
+
+
+def raw_pairs(raw):
+    if not raw:
+        return
+    require(raw.endswith(b'\0'), 'Truncated raw diff')
+    records = raw[:-1].split(b'\0')
+    require(len(records) % 2 == 0, 'Unexpected raw diff record count')
+    for meta, path in zip(records[::2], records[1::2]):
+        fields = meta[1:].split()
+        require(meta.startswith(b':') and len(fields) == 5, 'Unexpected raw diff record')
+        yield (*fields, path)
+
+
+def jpg(path):
+    return path.lower().endswith((b'.jpg', b'.jpeg'))
+
+
+def optimization_scope(path):
+    return path.startswith(b'site/content/img/') and jpg(path)
+
+
+def history_scope(path):
+    return path.startswith((b'site/content/img/', b'site/content/images/')) and jpg(path)
+
+
+def label(path):
+    return os.fsdecode(path)
+
+
+def size_text(n):
+    return f'{n:,} B ({n / 1024**2:,.2f} MiB)'
+
+
+def tree_paths(repo, ref, targets):
+    result = collections.defaultdict(set)
+    for rec in git(repo, 'ls-tree', '-r', '-z', ref).split(b'\0'):
+        if rec:
+            meta, path = rec.split(b'\t', 1)
+            mode, kind, sha = meta.split()
+            if kind == b'blob' and sha in targets:
+                result[sha].add(path)
+    return result
+
+
+def complete(repo):
+    require(git(repo, 'rev-parse', '--is-shallow-repository').strip() == b'false', 'Shallow repository')
+    common = Path(os.fsdecode(git(repo, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()))
+    require(not (common / 'info/grafts').exists() and not (common / 'objects/info/alternates').exists(), 'Grafts or alternates')
+    require(not list((common / 'objects/pack').glob('*.promisor')) and not git(repo, 'for-each-ref', 'refs/replace').strip(), 'Partial clone or replacement refs')
+
+
+def github_review(source):
+    print('\nGitHub protection and PR review:')
+    url = git(source, 'remote', 'get-url', 'origin').decode().strip()
+    match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?', url)
+    if not match:
+        print('MANUAL: origin is not a recognized GitHub URL; inspect PRs and branch rules yourself.')
+        return
+    name = match.group(1)
+    print(f'  https://github.com/{name}/pulls')
+    print(f'  https://github.com/{name}/settings/branches')
+    print(f'  https://github.com/{name}/settings/rules')
+    if not args.github or not shutil.which('gh'):
+        print('MANUAL: use the URLs above, or rerun with --github and authenticated gh CLI.')
+        return
+    commands = [
+        ('Branch protection flag', f'repos/{name}/branches/main', '.protected'),
+        ('Classic protection (force push / restrictions)', f'repos/{name}/branches/main/protection', '{allow_force_pushes,required_pull_request_reviews,restrictions,enforce_admins,lock_branch}'),
+        ('Effective active rules on main', f'repos/{name}/rules/branches/main', '.'),
+        ('Open PRs (all pages)', f'repos/{name}/pulls?state=open&per_page=100', '.[] | {number,title,head:.head.ref,base:.base.ref,html_url}'),
+    ]
+    for heading, endpoint, jq in commands:
+        print(f'  {heading}:', flush=True)
+        cmd = ['gh', 'api', '--hostname', 'github.com', '--method', 'GET', endpoint, '--jq', jq]
+        if heading.startswith('Open PRs') or heading.startswith('Effective'):
+            cmd += ['--paginate']
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode:
+            print(f'    MANUAL REVIEW REQUIRED: gh API failed (exit {result.returncode}); not proof that rules/PRs are absent.')
+        else:
+            print(result.stdout.strip() or '    (empty response)')
+    print('  MANUAL: verify bypass permissions and force-push policy; do not change protections automatically.')
+
+
+def main():
+    for name in ('GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_NAMESPACE','GIT_CONFIG_COUNT','GIT_CONFIG_PARAMETERS'):
+        require(name not in os.environ, f'Unset {name} before audit')
+    source = Path(os.fsdecode(git('.', 'rev-parse', '--show-toplevel').strip())).resolve(strict=True)
+    backup, output = args.backup.resolve(strict=True), args.output.resolve(strict=True)
+    for a, b in [(source, backup), (source, output), (backup, output)]:
+        require(a != b and a not in b.parents and b not in a.parents, 'Repositories must be separate')
+    for repo in (source, backup, output):
+        complete(repo)
+    require(git(backup, 'rev-parse', '--is-bare-repository').strip() == b'true', 'Backup must be bare')
+    require(Path(os.fsdecode(git(output, 'rev-parse', '--show-toplevel').strip())).resolve() == output, 'Output is not its own checkout')
+    for repo in (source, output):
+        require(git(repo, 'symbolic-ref', 'HEAD').strip() == b'refs/heads/main', 'Both checkouts must be on main')
+        require(not git(repo, 'status', '--porcelain', '--untracked-files=all').strip(), 'Dirty checkout')
+    old = oid(backup, 'refs/heads/main^{commit}')
+    new = oid(output, 'refs/heads/main^{commit}')
+    require(old == oid(source, 'refs/heads/main^{commit}') == oid(source, 'refs/remotes/origin/main^{commit}'), 'Source/backup/tracking main differ')
+    require(old != new, 'Output main is not rewritten')
+    require(oid(backup, 'main^{tree}') == oid(output, 'main^{tree}'), 'Tip trees differ')
+    require(refs(output) == {b'refs/heads/main': new} and not git(output, 'remote').strip(), 'Output must be isolated main-only')
+    saved = refs(backup)
+    require(live_refs(source) == saved, 'Live remote refs differ from backup; stop and reconcile')
+    print('PASS: unchanged source and live refs; isolated output; identical tip tree', flush=True)
+    commit = oid(backup, args.commit + '^{commit}')
+    require(subprocess.run(['git','-C',str(backup),'merge-base','--is-ancestor',commit.decode(),old.decode()]).returncode == 0, 'Optimization commit not in backup main')
+    parents = git(backup, 'rev-list', '--parents', '-n', '1', commit.decode()).split()
+    require(len(parents) == 2, 'Optimization commit must have one parent')
+    mapping = {}
+    paths = 0
+    for om, nm, before, after, status, path in raw_pairs(git(backup, 'diff-tree', '--no-commit-id', '-r', '--raw', '-z', '--no-abbrev', '--no-renames', parents[1].decode(), commit.decode())):
+        require(status == b'M' and om == nm and om in (b'100644', b'100755') and optimization_scope(path), 'Non-image change in selected commit')
+        require(before not in mapping or mapping[before] == after, 'Conflicting replacement')
+        mapping[before] = after
+        paths += 1
+    require(mapping, 'Empty optimization mapping')
+    original = set(mapping) & reachable(backup, old.decode())
+    remaining = original & reachable(output, new.decode())
+    ids = sorted(original | set(mapping.values()))
+    info = git(backup, 'cat-file', '--batch-check', input=b'\n'.join(ids)+b'\n')
+    sizes = {}
+    for line in info.splitlines():
+        sha, kind, size = line.split()
+        require(kind == b'blob', 'Non-blob object in mapping')
+        sizes[sha] = int(size)
+    require(all(sizes[mapping[x]] < sizes[x] for x in original), 'Invalid replacement size')
+    print(f'\nOptimization paths: {paths:,}; selected originals: {len(original):,}; surviving: {len(remaining):,}')
+    print(f'Surviving original logical bytes: {size_text(sum(sizes[x] for x in remaining))}')
+    print(f'Logical size difference vs known replacements (not pack savings): {size_text(sum(sizes[x]-sizes[mapping[x]] for x in remaining))}', flush=True)
+    # Scan all commit-to-parent raw diffs, including root and all merge parents.
+    # A reachable blob/path must occur in a root or an introduction/change record.
+    raw = b''
+    if remaining:
+        commits = git(output, 'rev-list', new.decode())
+        raw = git(output, 'diff-tree', '--stdin', '-r', '--root', '-m', '--no-commit-id', '--raw', '-z', '--no-abbrev', '--no-renames', input=commits)
+    historical = collections.defaultdict(set)
+    for om, nm, before, after, status, path in raw_pairs(raw):
+        if before in remaining:
+            historical[before].add(path)
+        if after in remaining:
+            historical[after].add(path)
+    current = tree_paths(output, new.decode(), remaining)
+    for sha, paths_now in current.items():
+        historical[sha].update(paths_now)
+    groups = collections.defaultdict(list)
+    directories = collections.defaultdict(set)
+    for sha in sorted(remaining):
+        pp = historical[sha]
+        for path in pp:
+            directories[path.rpartition(b'/')[0] or b'.'].add(sha)
+        if current[sha]: category = 'USED AT TIP - must retain'
+        elif not pp: category = 'UNKNOWN PATH - investigate'
+        elif any(history_scope(p) for p in pp): category = 'IN HISTORICAL SCOPE - investigate'
+        elif all(jpg(p) for p in pp): category = 'ONLY HISTORICAL JPEG PATHS OUTSIDE SCOPE'
+        else: category = 'OTHER HISTORICAL PATHS - review manually'
+        groups[category].append(sha)
+    print('\nSurviving blob categories (mutually exclusive):')
+    for category, group in sorted(groups.items()):
+        print(f'  {category}: {len(group):,} | {size_text(sum(sizes[x] for x in group))}')
+    print('\nTop historical directories (unique blobs per directory; may overlap):')
+    for directory, ss in sorted(directories.items(), key=lambda item: (-sum(sizes[x] for x in item[1]), item[0]))[:30]:
+        print(f'  {len(ss):5} | {size_text(sum(sizes[x] for x in ss)):>28} | {json.dumps(label(directory), ensure_ascii=True)}')
+    print('\nLargest surviving originals (all paths per blob; top 20 unless --details):')
+    for sha in sorted(remaining, key=lambda x: (-sizes[x], x))[:None if args.details else 20]:
+        print(json.dumps({'blob':sha.decode(),'bytes':sizes[sha],'replacement':mapping[sha].decode(),'replacement_bytes':sizes[mapping[sha]],'historical_paths':[label(p) for p in sorted(historical[sha])],'current_paths':[label(p) for p in sorted(current[sha])]}, ensure_ascii=True))
+    print('\nRemote refs (from verified live/backup snapshot):', flush=True)
+    for ref, sha in sorted(saved.items()):
+        retained = original & reachable(backup, sha.decode())
+        print(f'  {ref.decode()} {sha.decode()} | {len(retained):,} selected originals | {size_text(sum(sizes[x] for x in retained))}')
+    if len(saved) > 1:
+        print('REVIEW: non-main refs may retain old objects even after main is rewritten. Do not delete them automatically.')
+    github_review(source)
+    require(live_refs(source) == saved and oid(source,'refs/heads/main^{commit}') == old and oid(output,'refs/heads/main^{commit}') == new and refs(output) == {b'refs/heads/main':new}, 'Repository baseline changed during audit')
+    print('\nAUDIT COMPLETE. Findings are not publication approval. No refs or files changed; no push performed.')
+    print('Manual: compare visual site output, review open PRs/branch rules, keep CMS editing suspended before publication.')
+
+try:
+    main()
+except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+    print(f'AUDIT FAILED: {exc}', file=sys.stderr)
+    sys.exit(1)
+PY

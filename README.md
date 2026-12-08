@@ -16,6 +16,10 @@ bin/server
 bin/optimize-images --dry-run
 ```
 
-For occasional Git history maintenance, see the same guide before using
-`bin/compact-git-history --commit <image-optimization-commit> --dry-run`.
-The utility never pushes rewritten history.
+For occasional Git history maintenance, use the workflow in the guide:
+
+- `bin/compact-git-history` — prepare an isolated rewrite (dry-run by default).
+- `bin/verify-compact-git-history` — pre/post checks.
+- `bin/audit-compact-git-history` — inspect remaining original blobs and remote refs.
+
+These tools never publish rewritten history. Publication is a separate manual step.

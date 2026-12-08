@@ -93,42 +93,50 @@ bash tests/optimize-images.sh
 
 ## Git 履歴の整理（別工程）
 
-画像の圧縮をコミットしても、過去のコミットに含まれる原本は Git に残る。現在の画像容量と Git オブジェクトの容量を分けて評価する。
+画像の圧縮をコミットしても、過去のコミットが参照する原本は Git に残る。現在の画像容量と Git オブジェクトの容量を分けて評価する。
 
 ```sh
+du -sh site/content/img .git
 git count-objects -vH
-du -sh .git
 ```
 
-履歴の書き換えは通常の定期圧縮とは分離し、必要になった時だけ実施する。CMS の投稿者に作業を求めない。現在のサイトを維持したまま、最適化前の大きな JPEG が占める Git オブジェクト容量を減らす。
+通常は画像の最適化だけで十分。履歴の整理は Git 容量が問題になった場合に限り、技術担当者が CMS の投稿を一時停止して実施する。
 
-### 対象と制約
+### ツールと制約
 
-`bin/compact-git-history` は、明示的に指定した画像最適化コミット（親が一つで、変更が `site/content/img/` の JPEG のみ）から、置換前後の blob ID を抽出する。ファイル名だけで過去の画像を置き換えたり、容量だけで削除したりしない。同じパスに以前あった別の写真はそのまま残る。対象ディレクトリ内で同一の原本 blob が使われていた箇所を置換する。対象外のパスにある同一 blob は維持するため、容量が減らない場合もある。
+| コマンド | 役割 |
+| --- | --- |
+| `bin/optimize-images` | 現在の JPEG の調査・圧縮（既定は調査のみ） |
+| `bin/compact-git-history` | 最適化コミットの解析・隔離クローンの履歴整理 |
+| `bin/verify-compact-git-history` | 整理前後のバックアップ・ref・ツリー・ビルド確認 |
+| `bin/audit-compact-git-history` | 残存原本 blob・過去のパス・リモート ref の調査 |
 
-- 現在の `main` のツリーを完全に維持する（ツリー ID が一致しなければ失敗）。
-- `main` から到達可能なコミットのみ対象にする。他のブランチ、タグ、ノート、PR の ref は書き換えない。
-- 置換先は元より小さく 500 KiB 以下で、`main` から到達できる必要がある。画像最適化コミットの正当性は担当者が事前に確認する（画像の内容を自動で比較する機能はない）。
-- 以前のコミット ID、署名、コミット ID を含むリンクなどは維持されない場合がある。コミット数と最新ツリーを検証するが、過去の全ツリーの同一性は目的ではない。
-- Git の `fast-export --no-data` / `fast-import` を利用する。追加の `git-filter-repo` は不要。Git 2.47 系と Python 3（3.8 以上）が必要。ソースは完全な通常のクローンを使う。
-- 実行対象は新規の隔離クローン。元のリポジトリ、バックアップ、GitHub は書き換えない。自動 push はしない。
+Git 2.47 系、Bash、Python 3.8 以上、ImageMagick 6 または 7、プロジェクト指定の Hugo を使う。`gh` は GitHub のルール・PR 調査時のみ任意。`git-filter-repo` は不要。検証は完全な通常のクローンで行う（shallow、partial clone、alternates、grafts、replace refs は非対応）。
 
-### 1. 事前確認と分析（Phase 3）
+- 最適化コミットは `main` の祖先で、親が一つ、変更が `site/content/img/` の JPEG のみであること。ツールの変更等とは別コミットにする。マージ時にこのコミットを失わないこと。
+- 最適化前後の blob ID が一致する対応関係のみを使用する。履歴中の対象は `site/content/img/` と旧 `site/content/images/` の JPEG。別の写真、対象外のパス、他のファイル形式には手を加えない。
+- 置換先は元より小さく 500 KiB 以下で、`main` から到達可能であること。画像内容の正当性は担当者が確認する。
+- 最新のツリー ID とコミット数を維持する。過去の画像データは変更されるため、コミット ID や署名等は維持されない場合がある。過去の全ツリーの一致は目的ではない。
+- `git fast-export --no-data` / `git fast-import` を利用し、隔離クローンのみを変更する。他ブランチ・タグ・PR ref の整理や公開は手動。自動 push は行わない。
 
-画像最適化の PR を `main` にマージし、Netlify と CMS の動作を確認する。履歴整理のツール自体も通常の PR で管理する。画像だけの最適化コミット ID は手元に残しておく。例えば初回のコミットは `965e457f`。squash merge の場合でも元コミットがローカルに存在し、すべての最適化済みパスが現在の `main` と一致していれば使用できる。元コミットが失われた場合は無理に別のコミットを指定しない。
+### 1. 最適化コミットの指定
 
-```sh
+以下の履歴整理コマンドは、同じ Bash セッションで実行する例（Fish を使っている場合は `bash` で起動する）。各工程で結果を確認し、失敗した場合は次に進まない。以下の `read` には今回の画像最適化コミット ID を入力する。
+
+```bash
 git switch main
 git pull --ff-only
-git log --oneline --all --grep='optimize existing website images'
-bin/compact-git-history --commit 965e457f --dry-run
+git log -10 --oneline
+read -r -p 'Image optimization commit: ' opt
+git merge-base --is-ancestor "$opt" main
+bin/compact-git-history --commit "$opt" --dry-run
 ```
 
-分析結果の blob 容量は非圧縮の論理容量であり、Git pack の削減量とは異なる。まだクローンも書き換えも行わない。
+前回の履歴整理で使った ID を再利用しない。旧コミット ID は書き換えにより失われることがあり、書き換え後の最適化コミットも差分が空になることがある。次回は新しい画像最適化コミットを指定する。変更のない場合は履歴整理を実施しない。dry-run の容量は論理 blob 容量であり、pack の削減量の予測ではない。
 
-### 2. 独立したバックアップの作成
+### 2. 非公開バックアップ
 
-CMS の投稿を停止する時間帯を設ける。最新の `main` とリモートの ref 一覧を記録し、非公開の保存領域を用意する。以下は Bash で実行する例。十分な空き容量（元リポジトリに加えて複数 GiB のバックアップ・隔離クローン・一時ファイル用）を確認する。
+CMS 編集を停止し、Netlify のデプロイ先・GitHub の PR・ブランチ・タグ・保護ルールを確認する。`main` を最新にし、作業ツリーをクリーンにする。バックアップと隔離クローンはリポジトリの外に作成する。数 GiB 以上の余裕を確保し、一時ディレクトリの容量も確認する。
 
 ```bash
 umask 077
@@ -139,44 +147,93 @@ output="$HOME/knb-private-backups/website-compact-$stamp"
 remote=$(git remote get-url origin)
 git fetch origin
 git merge --ff-only origin/main
-git ls-remote --refs origin > "$HOME/knb-private-backups/refs-$stamp.txt"
 git clone --mirror --no-local "$remote" "$backup"
-git -C "$backup" fsck --full --no-dangling
-git -C "$backup" for-each-ref --format='%(objectname)%09%(refname)'
+bin/verify-compact-git-history pre "$backup" "$output" "$opt"
 ```
 
-リモートの ref 一覧とバックアップを照合する。原本写真のバックアップとは別に、Git 履歴のバックアップも保管する。バックアップは公開しない。ツールはバックアップの `main` がソースの `main` と一致すること、独立した bare リポジトリであること、到達可能オブジェクトの接続性を検証するが、全リモート ref の照合は担当者が行う。
+`PRE-CHECK PASSED.` を確認する。事前検証は live remote の広告 ref とバックアップの ref、`main` の ID、バックアップの独立性とオブジェクト整合性、出力先が新規であることを確認する。空き容量は表示のみ（十分かどうかは担当者が判断）。CMS 更新があった場合は新しいバックアップからやり直す。
 
 ### 3. 隔離クローンの作成と検証
 
 ```bash
-bin/compact-git-history --commit 965e457f --apply \
+bin/compact-git-history --commit "$opt" --apply \
   --backup "$backup" --output "$output"
+bin/verify-compact-git-history post "$backup" "$output"
+bin/audit-compact-git-history "$backup" "$output" "$opt" --github
 ```
 
-`--output` は存在しないディレクトリを指定する。処理前後の pack 容量、置換件数、残存 blob 数、最新ツリー ID とコミット数を表示する。隔離クローンでは古い reflog を削除し、到達不能オブジェクトを GC する。失敗時に残った出力は未検証扱いとし、再実行では別のディレクトリを指定する。元リポジトリでは GC や ref の削除を実行しない。
+`POST-CHECK PASSED.` と `AUDIT COMPLETE.` を確認する。後者は公開の承認ではない。出力先は `main` だけを持ち、remote 設定は存在しない。事後検証では最新ツリー、コミット数とマージコミット数、Git 整合性、production 設定の Hugo ビルドを確認する。隔離クローンでのみ GC が行われる。処理途中で失敗した場合は出力を未検証とし、再実行は別の出力先にする。
+
+残存原本 blob があれば `--details` でパスを確認する。対象外のファイルに使われている場合は意図的に維持する。必要性を検討せず対象範囲を広げない。残存がゼロでも、他ブランチ等に古い履歴が残ることがある。`--github` の API 失敗や空の結果は権限・ルールの不在を保証しない。
+
+ブラウザーでも表示を確認する（トップ、記事、チーム紹介、募集画像）。最新ツリーの一致は Git に依存する生成メタデータの完全一致までは保証しない。
 
 ```bash
-git -C "$output" fsck --full --no-dangling
-git -C "$output" count-objects -vH
-git -C "$output" status --short
-git -C "$output" rev-parse 'main^{tree}'
-git rev-parse 'main^{tree}'
-(cd "$output" && hugo -s site --destination "$(mktemp -d)")
+# 別ターミナルで起動する場合は output の実際のパスを使用する。
+hugo server -s "$output/site" --port 1314
 ```
 
-ツリー ID が一致することを確認し、Hugo ビルド、ブラウザーでの表示を確認する。Netlify が Git 履歴を使う設定の場合は生成結果の差も確認する。ここまでが Phase 3 であり、公開リポジトリの履歴は変更しない。
+### 4. 公開（手動、main のみ）
 
-### 4. 公開リポジトリの更新（Phase 4・別工程）
+CMS 編集停止を継続する。GitHub の保護設定と強制 push の可否、PR・ブランチ・タグ、Netlify の依存関係を担当者が確認する。検証後にソースや出力が変わった場合は再検証する。
 
-公開の前に CMS 投稿を止め、リモートの `main` がバックアップ時の ID から動いていないこと、他ブランチ・タグ・PR の扱い、GitHub の保護設定、Netlify の再デプロイ手順を確認する。古い ref が原本 blob を参照している場合、GitHub 上の容量は減らないことがある。全 ref の一括 force push や削除は行わない。公開時は対象を `main` に限定し、記録した旧 ID を明示した lease を使う手順を Phase 4 で別途決める。
+```bash
+# 公開直前の再検証。ここで失敗したら push しない。
+bin/verify-compact-git-history post "$backup" "$output"
+old=$(git -C "$backup" rev-parse refs/heads/main)
+new=$(git -C "$output" rev-parse refs/heads/main)
+# 表示された旧・新 ID を事後検証の結果と照合する。
+printf 'old=%s\nnew=%s\n' "$old" "$new"
+git -C "$output" push --dry-run \
+  --force-with-lease="refs/heads/main:$old" \
+  "$remote" "$new:refs/heads/main"
+```
 
-更新後は Netlify と CMS の投稿を確認し、古いローカルクローンは再取得する。GitHub 上の古いオブジェクトが直ちに削除される保証はない。履歴書き換えは EXIF や個人情報を完全に消去する手段ではない。第三者のクローン、フォーク、キャッシュやバックアップに古い画像が残り得る。
+上記が成功し、公開する ID とリモートが正しいことを確認した場合のみ、次を実行する。通常の `--force` や `--mirror` は使用しない。lease が拒否された場合は上書きせず中断する。
 
-### テスト
+```bash
+git -C "$output" push \
+  --force-with-lease="refs/heads/main:$old" \
+  "$remote" "$new:refs/heads/main"
+git ls-remote "$remote" refs/heads/main
+```
 
-```sh
+リモートの `main` が `$new` と一致することを確認する。旧履歴を参照する他ブランチやタグは、不要と判断できるものだけを個別に整理する（バックアップ済みであること、PR・デプロイ等の依存関係を確認）。GitHub の内部 PR ref、フォーク、キャッシュ等で旧オブジェクトが維持される場合がある。サーバー側容量の即時削減は保証されない。
+
+### 5. 公開後の確認と復旧
+
+古い作業クローンで `git pull` しない。バックアップへ退避し、新規クローンを別パスに作る。取得した `main`、ツリー ID、容量、Hugo ビルドを確認してから通常の作業パスに戻す。元のクローン、原本写真、mirror backup は非公開のまま保管する。
+
+Netlify の本番デプロイとサイト表示を確認した後に CMS 編集を再開し、正当な記事更新が新しい `main` に反映されることを確認する。
+
+万一旧履歴への復旧が必要な場合は CMS 編集を停止し、バックアップの整合性とリモートの最新 ID を確認する。公開後の追加コミットが存在する場合は、それを失わない復旧計画を別途立てる。リモートが公開直後の `$new` のままで、復旧の必要性を確認できた場合に限り、以下の dry-run を行ってから同じコマンドの `--dry-run` を外して実行する。
+
+```bash
+git -C "$backup" push --dry-run \
+  --force-with-lease="refs/heads/main:$new" \
+  "$remote" "$old:refs/heads/main"
+```
+
+復旧時も `--mirror` は使用しない。旧ブランチ・タグが必要なら個別に復旧する。履歴の書き換えは EXIF や個人情報を完全に消去する方法ではない。外部のクローン等に原本が残り得る。
+
+## テスト
+
+```bash
+bash tests/optimize-images.sh
 bash tests/compact-git-history.sh
+bash tests/verify-compact-git-history.sh
+bash tests/audit-compact-git-history.sh
 ```
 
-一時的な Git リポジトリと合成画像を使う。実サイトの画像、元の Git 履歴、リモートには触れない。
+すべて一時 Git リポジトリと合成データを使用する。検証スクリプトのテストは mock Hugo を使用するため、実際の Hugo ビルドはメンテナンス時に別途行う。GitHub API の実動作は現地で確認する。
+
+## 2026-12-08 初回作業記録
+
+- JPEG 1,717 件を最適化。画像ディレクトリは約 906 MiB（実測 `du -sh`）。
+- 過去の画像格納先 `site/content/images/` を追加して再整理。選択原本 blob 1,715 件の残存は 0 件。
+- 隔離クローンの pack 容量は 4,067,032,850 B から 1,005,398,189 B へ削減（約 75.3%）。コミット数 3,262、最新ツリーの一致を確認。
+- production 設定の Hugo ビルド（521 ページ、530 処理画像）、目視確認に成功。
+- `main` を `57d5972213ddc057d2e664a7af882b2fc891cc6c` へ lease 付きで更新。不要と判断された `mnishiguchi/dev`、`v2023` を削除。新規クローンの受信 pack は 958.89 MiB。
+- GitHub 側の内部ストレージ解放と公開後の Netlify・CMS の動作確認については、この記録作成時点では未確認。
+
+次回はこの記録のコミット ID ではなく、その時点の新しい最適化コミットを使う。
