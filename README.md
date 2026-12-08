@@ -1,25 +1,27 @@
 [![Netlify Status](https://api.netlify.com/api/v1/badges/af898644-fcad-4d2d-90d1-4a3bb81205bd/deploy-status)](https://app.netlify.com/sites/knbbaseball/deploys)
 
-## 🚀 Quick start
+## Quick start
 
-```bash
-bin/bootstrap
-bin/setup
-bin/server
+Install [just](https://just.systems/) and the Hugo version in `.tool-versions`.
+
+```sh
+just --list
+just bootstrap
+just setup
+just server
 ```
 
 ## Maintenance
 
-- [画像ファイルと Git リポジトリの定期メンテナンス](docs/maintenance.md)
-
-```bash
-bin/optimize-images --dry-run
+```sh
+just image-audit
+just test
 ```
 
-For occasional Git history maintenance, use the workflow in the guide:
+- [画像ファイルと Git リポジトリの定期メンテナンス](docs/maintenance.md) — 現行の手順書
+- [ADR](docs/adr/README.md) — 設計・運用上の判断と背景
+- [作業記録](docs/worklog/README.md) — 実施内容、検証結果、経緯
 
-- `bin/compact-git-history` — prepare an isolated rewrite (dry-run by default).
-- `bin/verify-compact-git-history` — pre/post checks.
-- `bin/audit-compact-git-history` — inspect remaining original blobs and remote refs.
-
-These tools never publish rewritten history. Publication is a separate manual step.
+Local scripts live in `tools/`. The `justfile` is the usual entry point.
+History publication remains a separate manual operation; no recipe force-pushes.
+Netlify continues to build the site directly with Hugo.

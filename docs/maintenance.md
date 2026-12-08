@@ -4,22 +4,24 @@
 
 上郷ノーティボーイズのサイトでは、記事投稿者は従来どおり CMS から写真をアップロードする。画像形式や圧縮についての知識を求めない。技術担当者が必要に応じて手動で画像を整理する。Hugo、Netlify、Decap CMS の構成は変更しない。
 
-2026-12-08 の調査では、main の画像ファイルは 2,786 件、合計約 3.39 GB（Git 履歴を含まない）だった。JPEG がほぼ全量を占める。写真の原本は必要に応じて非公開の領域で保管する。
+写真の原本は必要に応じて非公開の領域で保管する。初回の計測値・試行錯誤は [作業記録](worklog/20261208-image-optimization.md)、判断の背景は [ADR](adr/README.md) を参照する。ここでは次回も使う現行手順を扱う。
 
 ## 画像の最適化
 
 ### 必要なツール
 
-Git、Bash、ImageMagick 6 または 7。Hugo は既存のプロジェクトの指定バージョンを使う。
+Git、Bash、just、ImageMagick 6 または 7。Hugo は既存のプロジェクトの指定バージョンを使う。
 
 ```sh
 # Debian / LMDE
-sudo apt install imagemagick
+sudo apt install imagemagick just
 # Fedora
-sudo dnf install ImageMagick
+sudo dnf install ImageMagick just
 # macOS
-brew install imagemagick
+brew install imagemagick just
 ```
+
+`just` または `just --list` で操作一覧を確認できる。`just` が利用できない環境では `tools/` の各実行ファイルを直接起動できる（`--help` を参照）。Netlify のビルドに `just` は不要。
 
 ### 作業手順
 
@@ -28,7 +30,7 @@ CMS での更新がない時間帯に作業する。途中で CMS 更新が入�
 ```sh
 git switch main
 git pull --ff-only
-bin/optimize-images --dry-run
+just image-audit
 ```
 
 候補一覧を確認する。`--dry-run` はサイズ・寸法の調査のみで、変換後の容量は試算しない。
@@ -36,9 +38,9 @@ bin/optimize-images --dry-run
 ```sh
 # 既存のディレクトリを指定せず、新しい名前を使う。
 # バックアップ先の親ディレクトリは事前に用意する。
+umask 077
 mkdir -p "$HOME/knb-private-backups"
-bin/optimize-images --apply \
-  --backup-dir "$HOME/knb-private-backups/images-$(date +%Y%m%d-%H%M%S)"
+just image-optimize "$HOME/knb-private-backups/images-$(date +%Y%m%d-%H%M%S)"
 ```
 
 変更した画像の原本は Git 管理外のバックアップディレクトリに保存する。`HEAD` ファイルには処理前のコミット ID を記録する。バックアップには子どもの写真や位置情報等が含まれる可能性があるため公開しない。
@@ -46,8 +48,8 @@ bin/optimize-images --apply \
 ```sh
 git diff --stat
 git status --short
-hugo -s site --destination "$(mktemp -d)"
-bin/server
+just build
+just server
 ```
 
 ブラウザーでトップページ、最近の記事、過去の記事、チーム紹介、文字を含む募集画像などを確認する。縦長写真の向き、顔や文字の鮮明さ、画像リンク、既存の表示が変わっていないか確認する。変換できない画像があればスクリプトは非ゼロで終了するが、それ以前の変更は残る。候補を確認し、必要なら個別に復元する。
@@ -57,7 +59,7 @@ bin/server
 ```sh
 git add site/content/img/
 git commit -m "chore: optimize website images"
-git push
+git push origin main
 ```
 
 Netlify のデプロイ成功と CMS の動作を確認する。処理後の画像容量とバックアップ場所を記録する。
@@ -86,7 +88,7 @@ Netlify のデプロイ成功と CMS の動作を確認する。処理後の画�
 ### テスト
 
 ```sh
-bash tests/optimize-images.sh
+just test
 ```
 
 一時 Git リポジトリで実行するため、実際のサイトの画像は変更しない。
@@ -106,12 +108,12 @@ git count-objects -vH
 
 | コマンド | 役割 |
 | --- | --- |
-| `bin/optimize-images` | 現在の JPEG の調査・圧縮（既定は調査のみ） |
-| `bin/compact-git-history` | 最適化コミットの解析・隔離クローンの履歴整理 |
-| `bin/verify-compact-git-history` | 整理前後のバックアップ・ref・ツリー・ビルド確認 |
-| `bin/audit-compact-git-history` | 残存原本 blob・過去のパス・リモート ref の調査 |
+| `tools/optimize-images` | 現在の JPEG の調査・圧縮（既定は調査のみ） |
+| `tools/compact-git-history` | 最適化コミットの解析・隔離クローンの履歴整理 |
+| `tools/verify-compact-git-history` | 整理前後のバックアップ・ref・ツリー・ビルド確認 |
+| `tools/audit-compact-git-history` | 残存原本 blob・過去のパス・リモート ref の調査 |
 
-Git 2.47 系、Bash、Python 3.8 以上、ImageMagick 6 または 7、プロジェクト指定の Hugo を使う。`gh` は GitHub のルール・PR 調査時のみ任意。`git-filter-repo` は不要。検証は完全な通常のクローンで行う（shallow、partial clone、alternates、grafts、replace refs は非対応）。
+Git 2.47 系、Bash、just、Python 3.8 以上、ImageMagick 6 または 7、プロジェクト指定の Hugo を使う。`gh` は GitHub のルール・PR 調査時のみ任意。`git-filter-repo` は不要。検証は完全な通常のクローンで行う（shallow、partial clone、alternates、grafts、replace refs は非対応）。
 
 - 最適化コミットは `main` の祖先で、親が一つ、変更が `site/content/img/` の JPEG のみであること。ツールの変更等とは別コミットにする。マージ時にこのコミットを失わないこと。
 - 最適化前後の blob ID が一致する対応関係のみを使用する。履歴中の対象は `site/content/img/` と旧 `site/content/images/` の JPEG。別の写真、対象外のパス、他のファイル形式には手を加えない。
@@ -129,7 +131,7 @@ git pull --ff-only
 git log -10 --oneline
 read -r -p 'Image optimization commit: ' opt
 git merge-base --is-ancestor "$opt" main
-bin/compact-git-history --commit "$opt" --dry-run
+just history-plan "$opt"
 ```
 
 前回の履歴整理で使った ID を再利用しない。旧コミット ID は書き換えにより失われることがあり、書き換え後の最適化コミットも差分が空になることがある。次回は新しい画像最適化コミットを指定する。変更のない場合は履歴整理を実施しない。dry-run の容量は論理 blob 容量であり、pack の削減量の予測ではない。
@@ -148,7 +150,7 @@ remote=$(git remote get-url origin)
 git fetch origin
 git merge --ff-only origin/main
 git clone --mirror --no-local "$remote" "$backup"
-bin/verify-compact-git-history pre "$backup" "$output" "$opt"
+just history-pre "$backup" "$output" "$opt"
 ```
 
 `PRE-CHECK PASSED.` を確認する。事前検証は live remote の広告 ref とバックアップの ref、`main` の ID、バックアップの独立性とオブジェクト整合性、出力先が新規であることを確認する。空き容量は表示のみ（十分かどうかは担当者が判断）。CMS 更新があった場合は新しいバックアップからやり直す。
@@ -156,15 +158,14 @@ bin/verify-compact-git-history pre "$backup" "$output" "$opt"
 ### 3. 隔離クローンの作成と検証
 
 ```bash
-bin/compact-git-history --commit "$opt" --apply \
-  --backup "$backup" --output "$output"
-bin/verify-compact-git-history post "$backup" "$output"
-bin/audit-compact-git-history "$backup" "$output" "$opt" --github
+just history-compact "$opt" "$backup" "$output"
+just history-post "$backup" "$output"
+just history-audit-github "$backup" "$output" "$opt"
 ```
 
 `POST-CHECK PASSED.` と `AUDIT COMPLETE.` を確認する。後者は公開の承認ではない。出力先は `main` だけを持ち、remote 設定は存在しない。事後検証では最新ツリー、コミット数とマージコミット数、Git 整合性、production 設定の Hugo ビルドを確認する。隔離クローンでのみ GC が行われる。処理途中で失敗した場合は出力を未検証とし、再実行は別の出力先にする。
 
-残存原本 blob があれば `--details` でパスを確認する。対象外のファイルに使われている場合は意図的に維持する。必要性を検討せず対象範囲を広げない。残存がゼロでも、他ブランチ等に古い履歴が残ることがある。`--github` の API 失敗や空の結果は権限・ルールの不在を保証しない。
+残存原本 blob があれば `just history-audit-details "$backup" "$output" "$opt"` でパスを確認する。対象外のファイルに使われている場合は意図的に維持する。必要性を検討せず対象範囲を広げない。残存がゼロでも、他ブランチ等に古い履歴が残ることがある。`--github` の API 失敗や空の結果は権限・ルールの不在を保証しない。
 
 ブラウザーでも表示を確認する（トップ、記事、チーム紹介、募集画像）。最新ツリーの一致は Git に依存する生成メタデータの完全一致までは保証しない。
 
@@ -179,7 +180,7 @@ CMS 編集停止を継続する。GitHub の保護設定と強制 push の可否
 
 ```bash
 # 公開直前の再検証。ここで失敗したら push しない。
-bin/verify-compact-git-history post "$backup" "$output"
+just history-post "$backup" "$output"
 old=$(git -C "$backup" rev-parse refs/heads/main)
 new=$(git -C "$output" rev-parse refs/heads/main)
 # 表示された旧・新 ID を事後検証の結果と照合する。
@@ -219,21 +220,7 @@ git -C "$backup" push --dry-run \
 ## テスト
 
 ```bash
-bash tests/optimize-images.sh
-bash tests/compact-git-history.sh
-bash tests/verify-compact-git-history.sh
-bash tests/audit-compact-git-history.sh
+just test
 ```
 
 すべて一時 Git リポジトリと合成データを使用する。検証スクリプトのテストは mock Hugo を使用するため、実際の Hugo ビルドはメンテナンス時に別途行う。GitHub API の実動作は現地で確認する。
-
-## 2026-12-08 初回作業記録
-
-- JPEG 1,717 件を最適化。画像ディレクトリは約 906 MiB（実測 `du -sh`）。
-- 過去の画像格納先 `site/content/images/` を追加して再整理。選択原本 blob 1,715 件の残存は 0 件。
-- 隔離クローンの pack 容量は 4,067,032,850 B から 1,005,398,189 B へ削減（約 75.3%）。コミット数 3,262、最新ツリーの一致を確認。
-- production 設定の Hugo ビルド（521 ページ、530 処理画像）、目視確認に成功。
-- `main` を `57d5972213ddc057d2e664a7af882b2fc891cc6c` へ lease 付きで更新。不要と判断された `mnishiguchi/dev`、`v2023` を削除。新規クローンの受信 pack は 958.89 MiB。
-- GitHub 側の内部ストレージ解放と公開後の Netlify・CMS の動作確認については、この記録作成時点では未確認。
-
-次回はこの記録のコミット ID ではなく、その時点の新しい最適化コミットを使う。

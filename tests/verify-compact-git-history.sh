@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-verify=$(cd "$(dirname "$0")/../bin" && pwd)/verify-compact-git-history
-compact=$(cd "$(dirname "$0")/../bin" && pwd)/compact-git-history
+verify=$(cd "$(dirname "$0")/../tools" && pwd)/verify-compact-git-history
+compact=$(cd "$(dirname "$0")/../tools" && pwd)/compact-git-history
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/mock-bin"
@@ -21,7 +21,7 @@ chmod +x "$work/mock-bin/hugo"
 export PATH="$work/mock-bin:$PATH"
 repo=$work/source; remote=$work/remote.git; backup=$work/backup.git; output=$work/output
 mkdir "$repo"; cd "$repo"; git init -q -b main; git config user.name Test; git config user.email test@example.invalid
-mkdir -p bin site/content/img; cp "$compact" bin/; chmod +x bin/compact-git-history
+mkdir -p tools site/content/img; cp "$compact" tools/; chmod +x tools/compact-git-history
 # The compactor works on blob IDs, not decoded pixels; use random fixture data.
 head -c 600000 /dev/urandom > site/content/img/a.jpg
 git add .; git commit -qm initial
@@ -32,7 +32,7 @@ git clone -q --bare --no-local "$repo" "$remote"
 git remote add origin "$remote"; git fetch -q origin
 git clone -q --mirror --no-local "$remote" "$backup"
 "$verify" pre "$backup" "$output" "$opt"
-bin/compact-git-history --commit "$opt" --apply --backup "$backup" --output "$output"
+tools/compact-git-history --commit "$opt" --apply --backup "$backup" --output "$output"
 "$verify" post "$backup" "$output"
 if "$verify" pre "$backup" "$output" "$opt"; then echo 'FAIL existing output accepted'; exit 1; fi
 # A changed remote ref must fail even though local tracking data is unchanged.

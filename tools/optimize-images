@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
   cat <<'HELP'
-Usage: bin/optimize-images [--dry-run | --apply --backup-dir DIR]
+Usage: tools/optimize-images [--dry-run | --apply --backup-dir DIR]
 
 Audit tracked JPEGs in site/content/img (default: dry-run).
 Apply requires a clean Git checkout and a new backup directory outside it.

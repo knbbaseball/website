@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-script=$(cd "$(dirname "$0")/../bin" && pwd)/compact-git-history
+script=$(cd "$(dirname "$0")/../tools" && pwd)/compact-git-history
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 repo=$work/source
@@ -10,8 +10,8 @@ git init -q -b main "$repo"
 cd "$repo"
 git config user.name Test
 git config user.email test@example.invalid
-mkdir -p bin site/content/img other
-cp "$script" bin/
+mkdir -p tools site/content/img other
+cp "$script" tools/
 if command -v magick >/dev/null; then im=(magick); else im=(convert); fi
 photo='site/content/img/写真 space.jpg'
 "${im[@]}" -size 1000x800 xc:gray +noise Random -quality 98 "$photo"
@@ -40,11 +40,11 @@ echo later > later.txt; git add later.txt; git commit -qm later
 tip=$(git rev-parse HEAD); tree=$(git rev-parse 'HEAD^{tree}')
 count=$(git rev-list --count HEAD)
 git clone -q --mirror --no-local "$repo" "$backup"
-bin/compact-git-history --commit "$opt" --dry-run
+tools/compact-git-history --commit "$opt" --dry-run
 [[ $(git rev-parse HEAD) == "$tip" && ! -e "$out" ]]
-if bin/compact-git-history --commit HEAD --dry-run; then echo 'accepted non-image commit' >&2; exit 1; fi
-if bin/compact-git-history --commit "$opt" --apply --output "$repo/nested" --backup "$backup"; then echo 'accepted nested output' >&2; exit 1; fi
-bin/compact-git-history --commit "$opt" --apply --output "$out" --backup "$backup"
+if tools/compact-git-history --commit HEAD --dry-run; then echo 'accepted non-image commit' >&2; exit 1; fi
+if tools/compact-git-history --commit "$opt" --apply --output "$repo/nested" --backup "$backup"; then echo 'accepted nested output' >&2; exit 1; fi
+tools/compact-git-history --commit "$opt" --apply --output "$out" --backup "$backup"
 [[ $(git rev-parse HEAD) == "$tip" ]]
 [[ $(git -C "$backup" rev-parse main) == "$tip" ]]
 [[ $(git -C "$out" rev-parse 'main^{tree}') == "$tree" ]]
@@ -58,11 +58,11 @@ first=$(git -C "$out" rev-list --max-parents=0 main)
 [[ $(git -C "$out" rev-parse "$first:other/untouched.jpg") == "$old" ]]
 second=$(git -C "$out" log --format=%H --grep='^different photo$' main)
 [[ $(git -C "$out" rev-parse "$second:$photo") == "$different" ]]
-if bin/compact-git-history --commit "$opt" --apply --output "$out" --backup "$backup"; then echo 'accepted existing output' >&2; exit 1; fi
+if tools/compact-git-history --commit "$opt" --apply --output "$out" --backup "$backup"; then echo 'accepted existing output' >&2; exit 1; fi
 # A second repository verifies actual pruning when there are no other references.
 repo2=$work/source2; git init -q -b main "$repo2"; cd "$repo2"
 git config user.name Test; git config user.email test@example.invalid
-mkdir -p bin site/content/img site/content/images; cp "$script" bin/
+mkdir -p tools site/content/img site/content/images; cp "$script" tools/
 cp "$repo/other/untouched.jpg" "site/content/images/旧 photo.jpg"
 git add .; git commit -qm original
 old2=$(git rev-parse "HEAD:site/content/images/旧 photo.jpg")

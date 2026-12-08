@@ -72,9 +72,9 @@ pass 'Backup object integrity'
 
 if [[ $mode == pre ]]; then
   [[ ! -e $output ]] || fail 'Output already exists; choose a new path'
-  [[ -x $source/bin/compact-git-history ]] || fail 'Missing executable bin/compact-git-history'
+  [[ -x $source/tools/compact-git-history ]] || fail 'Missing executable tools/compact-git-history'
   git -C "$source" merge-base --is-ancestor "$4" "$old" || fail 'Optimization commit is not an ancestor of main'
-  "$source/bin/compact-git-history" --commit "$4" --dry-run
+  "$source/tools/compact-git-history" --commit "$4" --dry-run
   printf '\nDisk availability (review space for clone, checkout, repack and temporary files):\n'
   df -h "$parent" "${TMPDIR:-/tmp}"
   check_remote
