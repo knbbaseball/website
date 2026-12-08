@@ -15,3 +15,7 @@ bin/server
 ```bash
 bin/optimize-images --dry-run
 ```
+
+For occasional Git history maintenance, see the same guide before using
+`bin/compact-git-history --commit <image-optimization-commit> --dry-run`.
+The utility never pushes rewritten history.

@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Replace known superseded JPEG blobs in a disposable main-only clone."""
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PREFIX = b"site/content/img/"
+JPEG = (b".jpg", b".jpeg")
+
+
+def git(repo, *args, **kwargs):
+    return subprocess.check_output(["git", "-C", str(repo), *args], **kwargs)
+
+
+def run(repo, *args, **kwargs):
+    subprocess.run(["git", "-C", str(repo), *args], check=True, **kwargs)
+
+
+def fail(message):
+    raise ValueError(message)
+
+
+def oid(repo, ref):
+    return git(repo, "rev-parse", "--verify", ref).strip().decode("ascii")
+
+
+def inside(path, parent):
+    return path == parent or parent in path.parents
+
+
+def tree_entries(repo, ref):
+    entries = {}
+    for record in git(repo, "ls-tree", "-r", "-z", ref).split(b"\0"):
+        if record:
+            meta, path = record.split(b"\t", 1)
+            entries[path] = meta.split(b" ")[-1]
+    return entries
+
+
+def plan(repo, commit, tip):
+    parents = git(repo, "rev-list", "--parents", "-n", "1", commit).split()
+    if len(parents) != 2:
+        fail("Select a single-parent, image-only optimization commit, not a merge commit")
+    raw = git(repo, "diff-tree", "--no-commit-id", "-r", "--raw", "-z",
+              "--no-abbrev", "--no-renames", parents[1].decode(), commit)
+    items = raw.split(b"\0")[:-1]
+    if len(items) % 2:
+        fail("Unexpected diff format")
+    current = tree_entries(repo, tip)
+    ancestor = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor",
+                               commit, tip]).returncode
+    if ancestor not in (0, 1):
+        fail("Cannot establish commit ancestry")
+    mapping = {}
+    paths = []
+    for meta, path in zip(items[::2], items[1::2]):
+        oldmode, newmode, old, new, status = meta[1:].split()
+        if (not meta.startswith(b":") or status != b"M" or oldmode != newmode
+                or oldmode not in (b"100644", b"100755") or not path.startswith(PREFIX)
+                or not path.lower().endswith(JPEG)):
+            fail(f"Commit is not image-only: {os.fsdecode(path)!r}")
+        if ancestor and current.get(path) != new:
+            fail("Commit is not an ancestor of main and its optimized paths do not all match main")
+        if old in mapping and mapping[old] != new:
+            fail("One original blob has conflicting replacements")
+        mapping[old] = new
+        paths.append(path)
+    if not mapping:
+        fail("No JPEG replacements found")
+    # Batch object checks avoid thousands of separate Git processes.
+    ids = sorted(set(mapping) | set(mapping.values()))
+    info = git(repo, "cat-file", "--batch-check", input=b"\n".join(ids) + b"\n")
+    sizes = {}
+    for line in info.splitlines():
+        fields = line.split()
+        if len(fields) != 3 or fields[1] != b"blob":
+            fail("Missing or non-blob replacement object")
+        sizes[fields[0]] = int(fields[2])
+    for old, new in mapping.items():
+        if sizes[new] >= sizes[old] or sizes[new] > 500 * 1024:
+            fail(f"Replacement must be smaller and at most 500 KiB: {new.decode()}")
+    for path, blob in current.items():
+        if path.startswith(PREFIX) and path.lower().endswith(JPEG) and blob in mapping:
+            fail(f"Original blob is still used by current main: {os.fsdecode(path)!r}")
+    # Only replacements reachable from main can be referenced in the isolated clone.
+    reachable = set(git(repo, "rev-list", "--objects", "--no-object-names", tip).splitlines())
+    if not set(mapping.values()) <= reachable:
+        fail("Some optimized blobs are not reachable from main")
+    active = {old: new for old, new in mapping.items() if old in reachable}
+    if not active:
+        fail("No selected originals remain reachable from main (already compacted?)")
+    print(f"Changed paths in selected commit: {len(paths)}")
+    print(f"Reachable original blobs to consider: {len(active)}")
+    print(f"Selected original blob bytes: {sum(sizes[x] for x in active):,}")
+    print(f"Selected replacement blob bytes: {sum(sizes[x] for x in set(active.values())):,}")
+    print("These are logical blob sizes, not a prediction of packed storage savings.")
+    return active
+
+
+def rewrite_stream(source, dest, mapping):
+    """Copy fast-export records, treating length-delimited messages as opaque."""
+    count = 0
+    done = False
+    while line := source.readline():
+        if line.startswith(b"data "):
+            length = int(line[5:].strip())
+            dest.write(line)
+            while length:
+                block = source.read(min(length, 1024 * 1024))
+                if not block:
+                    fail("Truncated export data")
+                dest.write(block)
+                length -= len(block)
+            continue
+        if line.startswith(b"M "):
+            fields = line.rstrip(b"\n").split(b" ", 3)
+            if len(fields) != 4:
+                fail("Unexpected file record")
+            mode, old, path = fields[1:]
+            # Git quotes unusual filenames; ASCII prefix and suffix stay literal.
+            unquoted = path[1:-1] if path.startswith(b'"') and path.endswith(b'"') else path
+            if (mode in (b"100644", b"100755") and old in mapping
+                    and unquoted.startswith(PREFIX) and unquoted.lower().endswith(JPEG)):
+                line = b"M " + mode + b" " + mapping[old] + b" " + path + b"\n"
+                count += 1
+        elif line == b"done\n":
+            done = True
+        dest.write(line)
+    if not done:
+        fail("Export did not terminate with done")
+    return count
+
+
+def pack_size(repo):
+    return sum(p.stat().st_size for p in (repo / ".git/objects/pack").glob("*.pack"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--commit", required=True, help="Single-parent image-only optimization commit")
+    parser.add_argument("--apply", action="store_true", help="Create and rewrite an isolated clone")
+    parser.add_argument("--dry-run", action="store_true", help="Read-only analysis (default)")
+    parser.add_argument("--output", type=Path, help="New external clone directory")
+    parser.add_argument("--backup", type=Path, help="Independent private mirror backup at the same main tip")
+    args = parser.parse_args()
+    if args.apply and args.dry_run:
+        fail("Choose --apply or --dry-run")
+    if args.apply != bool(args.output and args.backup) or (not args.apply and (args.output or args.backup)):
+        fail("--apply requires both --output and --backup; neither is used in dry-run")
+    if any(key in os.environ for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                                         "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                                         "GIT_NAMESPACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")):
+        fail("Unset Git repository/config override environment variables before running")
+    repo = Path(git(Path(__file__).resolve().parent, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    # Reject shallow sources, replacement objects, grafts and partial clones.
+    if git(repo, "rev-parse", "--is-shallow-repository").strip() != b"false":
+        fail("Use a complete repository, not a shallow clone")
+    if git(repo, "for-each-ref", "refs/replace").strip():
+        fail("Remove replacement refs from the source before analysis")
+    common = Path(git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").decode().strip())
+    if (common / "info/grafts").exists() or list((common / "objects/pack").glob("*.promisor")):
+        fail("Grafted or partial repositories are unsupported")
+    tip = oid(repo, "refs/heads/main^{commit}")
+    commit = oid(repo, args.commit + "^{commit}")
+    original_tree = oid(repo, tip + "^{tree}")
+    original_count = git(repo, "rev-list", "--count", tip).strip()
+    print(f"Source main: {tip}\nSource tree: {original_tree}\nOptimization commit: {commit}", flush=True)
+    mapping = plan(repo, commit, tip)
+    if not args.apply:
+        print("Dry-run: no clone, rewrite, or push performed.")
+        return
+    backup = args.backup.resolve(strict=True)
+    output = args.output.absolute()
+    output = output.parent.resolve(strict=True) / output.name
+    if output.exists() or output.is_symlink() or inside(output, repo) or inside(repo, output):
+        fail("Output must be a new directory outside the source repository")
+    if inside(backup, repo) or inside(repo, backup) or inside(output, backup) or inside(backup, output):
+        fail("Source, backup and output must be separate")
+    if git(backup, "rev-parse", "--is-bare-repository").strip() != b"true":
+        fail("Backup must be a bare mirror repository")
+    if git(backup, "rev-parse", "--is-shallow-repository").strip() != b"false" or (backup / "objects/info/alternates").exists():
+        fail("Backup must be complete and independent")
+    if (backup / "info/grafts").exists() or list((backup / "objects/pack").glob("*.promisor")) or git(backup, "for-each-ref", "refs/replace").strip():
+        fail("Backup must not be grafted, partial, or use replacement refs")
+    if oid(backup, "refs/heads/main^{commit}") != tip:
+        fail("Backup main does not match source main")
+    run(backup, "fsck", "--connectivity-only", "--no-dangling")
+    print("Creating isolated main-only clone (no tags, no other branches)...", flush=True)
+    # Source is never modified; --no-local avoids hardlinks and alternates.
+    subprocess.run(["git", "clone", "--no-local", "--single-branch", "--no-tags", "--branch", "main",
+                    "--", str(repo), str(output)], check=True)
+    if oid(output, "refs/heads/main^{commit}") != tip:
+        fail("Source main moved during clone; discard output and retry")
+    run(output, "remote", "set-head", "origin", "-d")
+    run(output, "remote", "remove", "origin")
+    if git(output, "for-each-ref", "--format=%(refname)").splitlines() != [b"refs/heads/main"]:
+        fail("Unexpected refs in isolated clone")
+    before = pack_size(output)
+    with tempfile.TemporaryDirectory(prefix="knb-history-") as work:
+        exported = Path(work) / "original.stream"
+        rewritten = Path(work) / "rewritten.stream"
+        with exported.open("wb") as f:
+            run(output, "fast-export", "--no-data", "--use-done-feature", "--reencode=no", "refs/heads/main", stdout=f)
+        with exported.open("rb") as source, rewritten.open("wb") as dest:
+            count = rewrite_stream(source, dest, mapping)
+        if not count:
+            fail("No historical JPEG records were replaced")
+        with rewritten.open("rb") as f:
+            run(output, "fast-import", "--force", "--quiet", stdin=f)
+    if oid(output, "refs/heads/main^{tree}") != original_tree:
+        fail("Latest tree changed! Do not use this clone")
+    if git(output, "rev-list", "--count", "main").strip() != original_count:
+        fail("Commit count changed! Do not use this clone")
+    if git(output, "status", "--porcelain", "--untracked-files=all").strip():
+        fail("Rewritten checkout is not clean")
+    remaining = set(git(output, "rev-list", "--objects", "--no-object-names", "main").splitlines()) & mapping.keys()
+    run(output, "fsck", "--full", "--no-dangling")
+    run(output, "reflog", "expire", "--expire=now", "--expire-unreachable=now", "--all")
+    run(output, "gc", "--prune=now")
+    run(output, "fsck", "--full", "--no-dangling")
+    after = pack_size(output)
+    print(f"Replaced historical file records: {count:,}")
+    print(f"Selected originals still reachable (e.g. other paths): {len(remaining)}")
+    print(f"Pack bytes: {before:,} -> {after:,} (saved {before-after:,})")
+    print(f"Verified unchanged tree: {original_tree}; commit count: {original_count.decode()}")
+    print(f"Rewritten main: {oid(output, 'refs/heads/main^{commit}')}")
+    print(f"Output: {output}\nNo remote configured. No push performed. Verify the site before publishing.")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"Error: {exc}\nIf an output clone was created, treat it as unverified.", file=sys.stderr)
+        sys.exit(1)
