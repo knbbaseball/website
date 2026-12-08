@@ -1,66 +1,66 @@
-# Local development and maintenance. No recipe publishes rewritten history.
+# 手元での開発と保守。履歴の公開は手動で行う。
 set positional-arguments
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
-# List available commands (safe default).
+# 利用できるコマンドを表示する。
 @default:
     just --list
 
-# Check local development prerequisites.
+# 開発に必要なツールを確認する。
 bootstrap:
     tools/bootstrap
 
-# Prepare the local site.
+# 手元の開発環境を準備する。
 setup:
     tools/setup
 
-# Preview the website locally.
+# 手元でウェブサイトを表示する。
 server:
     tools/server
 
-# Build the site using the configured Hugo version.
+# Hugo でウェブサイトを生成する。
 build:
     hugo -s site
 
-# Run every regression suite; stop on failure.
+# すべてのテストを実行し、失敗したら中止する。
 test:
     bash tests/optimize-images.sh
     bash tests/compact-git-history.sh
     bash tests/verify-compact-git-history.sh
     bash tests/audit-compact-git-history.sh
 
-# Read-only inspection of tracked JPEGs.
+# Git 管理下の JPEG を調査する（画像は変更しない）。
 image-audit:
     tools/optimize-images --dry-run
 
-# Compress images in place, preserving originals at a new external path.
+# 原本を指定先に保存し、画像を最適化する。
 image-optimize backup:
     tools/optimize-images --apply --backup-dir "$1"
 
-# Read-only analysis of an image-only optimization commit.
+# 画像専用の最適化コミットを調査する（履歴は変更しない）。
 history-plan commit:
     tools/compact-git-history --commit "$1" --dry-run
 
-# Validate the mirror and prerequisites before rewriting.
+# 履歴整理の前にバックアップと作業条件を確認する。
 history-pre backup output commit:
     tools/verify-compact-git-history pre "$@"
 
-# Prepare an isolated clone; never push.
+# 隔離したコピーで履歴を整理する（公開はしない）。
 history-compact commit backup output:
     tools/compact-git-history --commit "$1" --apply --backup "$2" --output "$3"
 
-# Verify the isolated clone and production Hugo build.
+# 整理後のコピーと本番設定での Hugo ビルドを検証する。
 history-post backup output:
     tools/verify-compact-git-history post "$@"
 
-# Inspect surviving originals and advertised remote refs.
+# 残っている元画像とリモートのブランチ・タグを調査する。
 history-audit backup output commit:
     tools/audit-compact-git-history "$@"
 
-# Include every surviving blob and historical path.
+# 残っている元画像と過去の保存場所をすべて表示する。
 history-audit-details backup output commit:
     tools/audit-compact-git-history "$@" --details
 
-# Include GitHub rules and PR checks (requires authenticated gh).
+# GitHub のルールと PR も確認する（認証済みの gh が必要）。
 history-audit-github backup output commit:
     tools/audit-compact-git-history "$@" --github

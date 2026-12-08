@@ -1,4 +1,6 @@
-# ADR（Architecture Decision Records）
+# 設計・運用の判断（ADR）
+
+ADR は、どの方法を選び、なぜそうしたかを残す記録です。将来、方法を見直すときに当時の理由を確認できます。
 
 現在の手順は [maintenance.md](../maintenance.md)、実施結果は [worklog](../worklog/README.md) に記録する。ADR は選択肢、採用理由、制約、再検討条件を記録する。方針を変更するときは過去の判断を消さず、新しい ADR で置き換える。
 

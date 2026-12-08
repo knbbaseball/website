@@ -1,27 +1,21 @@
+# 上郷ノーティボーイズのウェブサイト
+
 [![Netlify Status](https://api.netlify.com/api/v1/badges/af898644-fcad-4d2d-90d1-4a3bb81205bd/deploy-status)](https://app.netlify.com/sites/knbbaseball/deploys)
 
-## Quick start
+記事や写真は Decap CMS から投稿し、Hugo で生成したサイトを Netlify で公開しています。
 
-Install [just](https://just.systems/) and the Hugo version in `.tool-versions`.
+## 手元で確認する
+
+[just](https://just.systems/) と `.tool-versions` に記載されたバージョンの Hugo Extended をインストールし、次のコマンドを実行します。
 
 ```sh
-just --list
-just bootstrap
-just setup
 just server
 ```
 
-## Maintenance
+利用できるコマンドは `just` で確認できます。サイトの生成には `just build`、保守ツールのテストには `just test` を使います。
 
-```sh
-just image-audit
-just test
-```
+## 保守資料
 
-- [画像ファイルと Git リポジトリの定期メンテナンス](docs/maintenance.md) — 現行の手順書
-- [ADR](docs/adr/README.md) — 設計・運用上の判断と背景
-- [作業記録](docs/worklog/README.md) — 実施内容、検証結果、経緯
-
-Local scripts live in `tools/`. The `justfile` is the usual entry point.
-History publication remains a separate manual operation; no recipe force-pushes.
-Netlify continues to build the site directly with Hugo.
+- [保守手順書](docs/maintenance.md)：写真や Git 履歴の整理方法
+- [設計・運用の判断](docs/adr/README.md)：採用した方法とその理由
+- [作業記録](docs/worklog/README.md)：過去の作業内容と確認結果
