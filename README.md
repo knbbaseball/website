@@ -7,3 +7,11 @@ bin/bootstrap
 bin/setup
 bin/server
 ```
+
+## Maintenance
+
+- [画像ファイルと Git リポジトリの定期メンテナンス](docs/maintenance.md)
+
+```bash
+bin/optimize-images --dry-run
+```

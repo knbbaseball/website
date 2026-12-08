@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Optimize tracked JPEG photographs while preserving their paths.
+set -euo pipefail
+
+usage() {
+  cat <<'HELP'
+Usage: bin/optimize-images [--dry-run | --apply --backup-dir DIR]
+
+Audit tracked JPEGs in site/content/img (default: dry-run).
+Apply requires a clean Git checkout and a new backup directory outside it.
+Defaults: 1920 px longest edge, 300 KiB target, 500 KiB trigger,
+JPEG quality 82 down to 72; reduce dimensions no further than 1200 px
+(or the original size if smaller). Keep existing paths and extensions.
+PNG, other formats, and already-small JPEGs are left unchanged.
+HELP
+}
+
+die() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+apply=0
+backup=''
+while (($#)); do
+  case "$1" in
+    --dry-run) apply=0; shift ;;
+    --apply) apply=1; shift ;;
+    --backup-dir) (($# >= 2)) || die 'Missing backup directory'; backup=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) die "Unknown argument: $1" ;;
+  esac
+done
+if command -v magick >/dev/null 2>&1; then
+  convert=(magick); identify=(magick identify)
+elif command -v convert >/dev/null 2>&1 && command -v identify >/dev/null 2>&1; then
+  convert=(convert); identify=(identify)
+else
+  die 'ImageMagick is required (magick or convert/identify)'
+fi
+[[ -z "$backup" || $apply == 1 ]] || die '--backup-dir requires --apply'
+root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+cd "$root"
+[[ -d site/content/img ]] || die 'Image directory not found'
+if ((apply)); then
+  [[ -z $(git status --porcelain --untracked-files=normal) ]] || die 'Commit or stash all changes first'
+  [[ -n "$backup" ]] || die '--apply requires --backup-dir'
+  [[ ! -e "$backup" && ! -L "$backup" ]] || die 'Backup directory must not already exist'
+  backup_parent=$(cd "$(dirname "$backup")" && pwd -P) || die 'Backup parent must exist'
+  backup="$backup_parent/$(basename "$backup")"
+  case "$backup/" in "$root/"*) die 'Backup must be outside the checkout';; esac
+  mkdir -m 700 -- "$backup"
+  git rev-parse HEAD > "$backup/HEAD"
+fi
+
+work=$(mktemp -d)
+tmp=''
+cleanup() { [[ -z "$tmp" ]] || rm -f -- "$tmp"; rm -rf -- "$work"; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Snapshot the tracked paths; avoid losing git ls-files errors in a process substitution.
+git ls-files -z -- site/content/img/ > "$work/files"
+size() { wc -c < "$1" | tr -d '[:space:]'; }
+# Prevent repeated lossy compression of an image already produced by this policy.
+# A candidate that cannot meet the trigger is not replaced.
+target=$((300 * 1024)); limit=$((500 * 1024)); max_edge=1920; min_edge=1200
+count=0; other=0; candidates=0; changed=0; failed=0; before=0; after=0
+while IFS= read -r -d '' path; do
+  case "$path" in *.[jJ][pP][gG]|*.[jJ][pP][eE][gG]) ;; *) other=$((other+1)); continue;; esac
+  if [[ ! -f "$path" || -L "$path" ]]; then
+    printf 'SKIP unsafe or missing path: %q\n' "$path" >&2; failed=$((failed+1)); continue
+  fi
+  count=$((count+1)); bytes=$(size "$path"); before=$((before+bytes)); after=$((after+bytes))
+  # Format and dimensions are inspected even for small images.
+  if ! info=$("${identify[@]}" -ping -format '%m %w %h\n' "$path") || [[ ! $info =~ ^JPEG\ ([0-9]+)\ ([0-9]+)$ ]]; then
+    printf 'SKIP invalid or non-JPEG: %q\n' "$path" >&2; failed=$((failed+1)); continue
+  fi
+  w=${BASH_REMATCH[1]}; h=${BASH_REMATCH[2]}; edge=$((w>h?w:h))
+  if ((bytes<=limit && edge<=max_edge)); then continue; fi
+  candidates=$((candidates+1))
+  printf 'CANDIDATE %q (%sx%s, %s bytes)\n' "$path" "$w" "$h" "$bytes"
+  ((apply)) || continue
+  edge=$((edge<max_edge?edge:max_edge)); floor=$((edge<min_edge?edge:min_edge))
+  best="$work/best.jpg"; trial="$work/trial.jpg"; rm -f -- "$best" "$trial"
+  best_size=$bytes
+  # Always encode from the original, never from a previously compressed attempt.
+  # Prefer the first result meeting the target; otherwise retain the first result
+  # within the hard limit rather than sacrificing more quality for marginal savings.
+  accepted=0; encode_failed=0
+  while :; do
+    for quality in 82 77 72; do
+      if ! "${convert[@]}" "$path" -auto-orient -colorspace sRGB -resize "${edge}x${edge}>" -strip -interlace Plane -quality "$quality" "JPEG:$trial"; then
+        printf 'FAIL encode: %q\n' "$path" >&2; encode_failed=1; break 2
+      fi
+      trial_size=$(size "$trial")
+      if ((trial_size<bytes && trial_size<=limit)); then
+        if ((accepted==0)); then cp -- "$trial" "$best"; best_size=$trial_size; accepted=1; fi
+        if ((trial_size<=target)); then cp -- "$trial" "$best"; best_size=$trial_size; break 2; fi
+      fi
+    done
+    # Avoid shrinking further once a reasonable result at this dimension exists.
+    ((accepted==0 && edge>floor)) || break
+    edge=$((edge*85/100)); ((edge>=floor)) || edge=$floor
+  done
+  if ((encode_failed)); then failed=$((failed+1)); continue; fi
+  if ((accepted==0)); then
+    printf 'SKIP no smaller result within limit: %q\n' "$path" >&2; failed=$((failed+1)); continue
+  fi
+  # Verify the complete candidate decodes before making any change.
+  if ! "${convert[@]}" "$best" null:; then
+    printf 'FAIL decode: %q\n' "$path" >&2; failed=$((failed+1)); continue
+  fi
+  mkdir -p -- "$backup/$(dirname "$path")"
+  cp -p -- "$path" "$backup/$path"
+  # Same-directory temp file allows atomic rename; retain original file mode.
+  tmp=$(mktemp "$(dirname "$path")/.optimize-image.XXXXXX")
+  cp -p -- "$path" "$tmp"
+  cat "$best" > "$tmp"
+  mv -f -- "$tmp" "$path"; tmp=''
+  changed=$((changed+1)); after=$((after-bytes+best_size))
+  printf 'OPTIMIZED %q: %s -> %s bytes\n' "$path" "$bytes" "$best_size"
+done < "$work/files"
+printf '\nJPEGs: %d; other tracked entries: %d; candidates: %d; changed: %d; issues: %d\n' "$count" "$other" "$candidates" "$changed" "$failed"
+printf 'JPEG bytes before: %d; after: %d; saved: %d\n' "$before" "$after" "$((before-after))"
+if ((apply)); then printf 'Originals backed up in: %s\n' "$backup"; else printf 'Dry-run: no images encoded or changed.\n'; fi
+((failed==0))
