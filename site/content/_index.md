@@ -49,6 +49,11 @@ schedule:
     time: 1年生：8:30〜12:00　　2.3年生：8:30〜16:00
     description: 全学年：練習
     location_text: 全学年：寿恵野小
+  - team: E
+    date: 2026-12-09
+    time: 8：00 ～ 15：00
+    description: 練習
+    location_text: 高嶺小学校
 info:
   title: 一緒に野球やろうよ！！大・大・大募集❗❗
   content: |-
