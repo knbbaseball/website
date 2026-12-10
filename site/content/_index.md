@@ -7,53 +7,48 @@ blurb:
   gmImage: /img/松男さん.jpg
 banner: ただいま 4年生　～　1年生大募集中！！まずは体験からどうですか？インスタも随時更新！お申し込み・お問い合わせはお気軽にどうぞ！！
 schedule:
-  - date: 2026-12-05
+  - date: 2026-12-12
     team: A
     time: 8:00〜16:30
     description: 練習　　
     location_text: 高嶺小
     location_url: 　
   - team: A
-    date: 2026-12-06
-    time: 7:20～16:30
-    description: 午前：ひまわり開会式　午後：練習
-    location_text: 午前：豊田市運動公園野球場　午後：高嶺小
+    date: 2026-12-13
+    time: 7:30～16:30
+    description: 11時試合開始(対豊田サンダース)ひまわり/午後練習
+    location_text: 午前：柳川瀬グランド　午後：高嶺小
     location_url: ""
   - team: B
-    date: 2026-12-05
-    time: 8:30～16:30
-    description: 練習
-    location_text: 上郷コミュニティセンター
+    date: 2026-12-12
+    time: 8:00～16:00
+    description: 午前練習/13時半試合開始(対塩津フレンズ)JAPANCUP
+    location_text: 富士精工グランド
   - team: B
-    date: 2026-12-06
-    time: 7:45〜16:00
-    description: 練習試合（午前/午後）vs三河スターズ（アウェイ）
-    location_text: アウェイ（会場未定）
-  - date: 2026-12-05
-    team: C
-    time: 8:30〜16:00
-    description: 午前：練習　午後：ふれあい決勝T１回戦vs松平ニューボーイズ（１４時試合開始）
-    location_text: "寿恵野小学校     "
-  - date: 2026-12-06
+    date: 2026-12-13
+    time: 8:30〜16:30
+    description: 練習
+    location_text: 富士精工グランド
+  - date: 2026-12-12
     team: C
     time: 8:30〜16:15
     description: 練習
-    location_text: 寿恵野小学校
+    location_text: 畝部小
+  - date: 2026-12-13
+    team: C
+    time: 8:00〜16:00
+    description: 10時試合開始(対堤スターズ)JAPANCUP/午後練習
+    location_text: 柳川瀬グランド
   - team: D
-    date: 2026-12-05
-    time: 1年生：8:30〜12:00     2.3年生： 11:00～16:00
-    description: １年生：練習　２．３年生：ふれあい決勝T１回戦vs長久手少年野球クラブ（１４時試合開始）
-    location_text: １年生：寿恵小　２．３年生：長久手南小
-  - team: D
-    date: 2026-12-06
-    time: 1年生：8:30〜12:00　　2.3年生：8:30〜16:00
-    description: 全学年：練習
-    location_text: 全学年：寿恵野小
-  - team: E
-    date: 2026-12-09
-    time: 8：00 ～ 15：00
+    date: 2026-12-12
+    time: 8:30〜12:00
     description: 練習
-    location_text: 高嶺小学校
+    location_text: 寿恵野小
+  - team: D
+    date: 2026-12-13
+    time: 8:30〜12:00　
+    description: 練習
+    location_text: 畝部小
 info:
   title: 一緒に野球やろうよ！！大・大・大募集❗❗
   content: |-
