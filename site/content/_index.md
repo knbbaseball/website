@@ -31,14 +31,14 @@ schedule:
     location_text: 富士精工グランド
   - date: 2026-12-12
     team: C
-    time: 8:30〜16:15
-    description: 練習
-    location_text: 畝部小
+    time: 8:00〜16:00
+    description: 10時半試合開始(対堤スターズ)JAPANCUP/午後練習
+    location_text: 柳川瀬グランド(試合;A面、午後練;B面)
   - date: 2026-12-13
     team: C
-    time: 8:00〜16:00
-    description: 10時試合開始(対堤スターズ)JAPANCUP/午後練習
-    location_text: 柳川瀬グランド
+    time: 8:30〜16:15
+    description: 練習
+    location_text: 富士精工
   - team: D
     date: 2026-12-12
     time: 8:30〜12:00
