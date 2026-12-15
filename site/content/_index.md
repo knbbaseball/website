@@ -7,20 +7,20 @@ blurb:
   gmImage: /img/松男さん.jpg
 banner: ただいま 4年生　～　1年生大募集中！！まずは体験からどうですか？インスタも随時更新！お申し込み・お問い合わせはお気軽にどうぞ！！
 schedule:
-  - date: 2026-12-12
+  - date: 2026-12-19
     team: A
-    time: 8:00〜16:30
-    description: 練習　　
-    location_text: 高嶺小
+    time: 7:00〜16:30
+    description: ひまわり2回戦VS南部スターズ　9:00〜     午後　練習
+    location_text: 試合：新生公園　　練習：高嶺小
     location_url: 　
   - team: A
-    date: 2026-12-13
-    time: 7:30～16:30
-    description: 11時試合開始(対豊田サンダース)ひまわり/午後練習
-    location_text: 午前：柳川瀬グランド　午後：高嶺小
+    date: 2026-12-20
+    time: 8:00～16:30
+    description: 練習
+    location_text: 高嶺小
     location_url: ""
   - team: B
-    date: 2026-12-12
+    date: 2026-12-19
     time: 8:00～16:00
     description: 午前練習/13時半試合開始(対塩津フレンズ)JAPANCUP
     location_text: 富士精工グランド
@@ -29,26 +29,26 @@ schedule:
     time: 8:30〜16:30
     description: 練習
     location_text: 富士精工グランド
-  - date: 2026-12-12
+  - date: 2026-12-19
     team: C
-    time: 8:00〜16:00
-    description: 10時半試合開始(対堤スターズ)JAPANCUP/午後練習
-    location_text: 柳川瀬グランド(試合;A面、午後練;B面)
-  - date: 2026-12-13
+    time: 8:30〜16:15
+    description: ふれあい決勝トーナメントVS堤スターズ  10:30〜     午後   練習
+    location_text: 地域文化広場B面
+  - date: 2026-12-20
     team: C
     time: 8:30〜16:15
     description: 練習
-    location_text: 富士精工
+    location_text: 寿恵野小学校
   - team: D
-    date: 2026-12-12
+    date: 2026-12-19
     time: 8:30〜12:00
     description: 練習
     location_text: 寿恵野小
   - team: D
-    date: 2026-12-13
+    date: 2026-12-20
     time: 8:30〜12:00　
     description: 練習
-    location_text: 畝部小
+    location_text: 寿恵野小
 info:
   title: 一緒に野球やろうよ！！大・大・大募集❗❗
   content: |-
