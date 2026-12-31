@@ -24,6 +24,7 @@ build:
 
 # すべてのテストを実行し、失敗したら中止する。
 test:
+    bash tests/site.sh
     bash tests/optimize-images.sh
     bash tests/compact-git-history.sh
     bash tests/verify-compact-git-history.sh
