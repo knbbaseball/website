@@ -47,7 +47,7 @@
     <h2 class="page-section__title">最新記事</h2>
     {{ partial "blog-table-recent" . }}
     <div class="tag-list tag-list--spaced">
-      {{ $blogPostCount := len (where .Site.RegularPages "Section" "!=" "") }}
+      {{ $blogPostCount := len (partial "blog-pages.html" .) }}
       <a href="{{ relURL "blog" }}" class="tag-list__tag">全記事<sub>{{ $blogPostCount }}</sub></a>
       {{ partial "site-tags" . }}
     </div>

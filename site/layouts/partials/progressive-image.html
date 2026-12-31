@@ -11,7 +11,7 @@
 {{/*
   Do nothing for unsupported files to prevent Hugo from crashing
   */}}
-{{ $ext := index (split .src "." ) 1 }}
+{{ $ext := path.Ext .src | lower | strings.TrimPrefix "." }}
 {{ $supported_exts := slice "bmp" "gif" "jpeg" "jpg" "png" "tif" "tiff" "webp" }}
 
 {{ if (in $supported_exts $ext) }}
@@ -30,7 +30,7 @@
       {{ $cropped := $original.Fill "1200x900 Center" }}{{/* Aspect ratio 4:3 */}}
       {{ $small := $cropped.Resize "20x" }}
       <a class="progressive replace" href="{{ $cropped.RelPermalink }}">
-        <img class="preview" src="{{ $small.RelPermalink }}">
+        <img class="preview" src="{{ $small.RelPermalink }}" alt="{{ .alt }}">
       </a>
     {{ else }}
       <img src="{{ .src }}" alt="{{ .alt }}">

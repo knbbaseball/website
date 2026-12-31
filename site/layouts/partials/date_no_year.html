@@ -1,4 +1,4 @@
-<time datetime="{{ . }}">
+<time datetime="{{ dateFormat "2006-01-02" . }}">
   {{ $date := dateFormat "1/2(Mon)" . }}
   {{ $date = replace $date "Sun" "日" }}
   {{ $date = replace $date "Mon" "月" }}

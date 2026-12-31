@@ -4,7 +4,7 @@
   <div class="page-hero__body">
     <p class="page-hero__title">{{.Title}}</p>
     <p class="page-hero__subtitle">
-      <time datetime="{{ . }}">{{ dateFormat "2006.1.2" .Date }}</time>
+      <time datetime="{{ dateFormat "2006-01-02" .Date }}">{{ dateFormat "2006.1.2" .Date }}</time>
       {{ if .Params.Tags }}
         <span class="page-hero__tags">{{- partial "page-tags.html" . -}}</span>
       {{ end }}

@@ -25,13 +25,13 @@ params:
 menu:
   main:
     - name: チーム
-      url: '/team'
+      url: '/team/'
       weight: 1
     - name: 記事
-      url: '/blog'
+      url: '/blog/'
       weight: 2
     - name: リンク
-      url: '/links'
+      url: '/links/'
       weight: 3
 
 # https://gohugo.io/templates/pagination
