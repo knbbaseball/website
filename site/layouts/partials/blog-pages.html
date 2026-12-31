@@ -1,0 +1,2 @@
+{{ $mainSections := .Site.Params.mainSections | default (slice "blog") }}
+{{ return (where .Site.RegularPages "Section" "in" $mainSections) }}

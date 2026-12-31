@@ -1,12 +1,11 @@
-{{ $mainSections := .Site.Params.mainSections | default (slice "blog") }}
-{{ $section := where .Site.RegularPages "Section" "in" $mainSections }}
+{{ $section := partial "blog-pages.html" . }}
 {{ $n_posts := $.Param "recentPostCount" | default 3 }}
 <div class="table-scroll">
   <table class="data-table">
     <tbody>
       {{ range (first $n_posts $section) }}
         <tr>
-          <td class="data-table__date"><time datetime="{{ . }}">{{ dateFormat "2006/01/02" .Date }}</time></td>
+          <td class="data-table__date"><time datetime="{{ dateFormat "2006-01-02" .Date }}">{{ dateFormat "2006/01/02" .Date }}</time></td>
           <td>
             <a href="{{ .RelPermalink }}">
               {{ .Title }}
