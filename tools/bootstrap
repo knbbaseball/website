@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
-
-echo "===> Checking if hugo is available"
+if ! command -v hugo >/dev/null; then
+  echo 'Hugo Extended が必要です。.tool-versions の指定を確認してください。' >&2
+  exit 1
+fi
 hugo version
