@@ -2,15 +2,18 @@
 # 実際のひな形と架空の原稿で公開用 HTML を検査する。
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bash -n tools/server
+sh -n tools/bootstrap
+sh -n tools/setup
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp -R site/{layouts,assets,config.yaml} "$work/"
-mkdir -p "$work/content/"{blog,team,img}
+cp -R site/{layouts,assets,static,config.yaml} "$work/"
+mkdir -p "$work/content/"{blog,team,img/uploads}
 cp site/content/img/index.md "$work/content/img/"
 # 既存の JPEG を別名で読み込ませる。原本は変更しない。
 photos=(site/content/img/*.jpg)
 cp "${photos[0]}" "$work/content/img/park.JPG"
-cp "${photos[0]}" "$work/content/img/park.1.jpg"
+cp "${photos[0]}" "$work/content/img/uploads/park.1.jpg"
 cat > "$work/content/_index.md" <<'PAGE'
 ---
 title: ホーム
@@ -30,7 +33,7 @@ cat > "$work/content/blog/game.md" <<'PAGE'
 ---
 title: 練習試合
 date: 2025-04-01
-image: /img/park.1.jpg
+image: /img/uploads/park.1.jpg
 ---
 PAGE
 printf '%s\n' '---' 'title: チーム' '---' > "$work/content/team/sample.md"
@@ -39,6 +42,9 @@ cd "$work/public"
 check() {
     grep -Fq "$2" "$1" || { echo "$1 に $2 がありません" >&2; exit 1; }
 }
+check admin/index.html 'decap-cms@'
+cmp admin/config.yml "$OLDPWD/site/static/admin/config.yml"
+check admin/config.yml 'name: git-gateway'
 check blog/index.html 'href="/blog/" class="site-nav__link site-nav__link--current" aria-current="page"'
 check blog/game/index.html 'alt="練習試合"'
 check index.html '全記事<sub>1</sub>'

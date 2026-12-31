@@ -1,4 +1,2 @@
 #!/bin/sh
-set -eu
-
-echo "===> No dependencies to install (plain CSS + Hugo)"
+echo 'サイトの表示に追加パッケージは不要です。管理画面の編集には Node.js 20 以上と npm を使います。'

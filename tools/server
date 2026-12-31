@@ -1,3 +1,86 @@
-#!/bin/sh
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-server}
+site=http://localhost:1314/
+api=http://127.0.0.1:8082/api/v1
+url=$site
+fail() { echo "$*" >&2; exit 1; }
+case "$mode" in
+  server|open-site) ;;
+  admin|open-admin)
+    command -v npx >/dev/null && node -e 'process.exit(parseInt(process.versions.node) < 20 ? 1 : 0)' ||
+      fail '管理画面には Node.js 20 以上と npm が必要です。サイトだけなら just server を使えます。'
+    url+=admin/
+    ;;
+  *) fail '使い方: tools/server [server|admin|open-site|open-admin]' ;;
+esac
+command -v curl >/dev/null || fail '起動確認には curl が必要です。'
 
-hugo server -s site
+# 今回起動したプロセスとその子だけを終了する。
+set -m
+children=()
+work=$(mktemp -d)
+cleanup() {
+  for pid in "${children[@]}"; do
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# 手元の管理画面はローカル専用にし、未起動時も本番や他サイトに接続させない。
+mkdir -p "$work/static/admin"
+config=$work/static/admin/config.yml
+{
+  printf '# checkout %s\n' "$(pwd -P | cksum)"
+  printf 'backend:\n  name: proxy\n  proxy_url: %s\n' "$api"
+  # 写真の全件取得で応答サイズの上限を超えないよう、手元の追加分だけを一覧にする。
+  printf 'media_folder: site/content/img/uploads\npublic_folder: /img/uploads\n'
+  sed '1,/^public_folder:/d' site/static/admin/config.yml
+} > "$config"
+grep -q '^collections:' "$config" || fail '管理画面の設定を生成できません。'
+printf 'staticDir:\n  - static\n  - "%s/static"\n' "$work" > "$work/local.yaml"
+
+request() { curl --noproxy '*' -fs --max-time 2 "$@"; }
+site_ready() { request "${site}admin/config.yml" | cmp -s - "$config"; }
+admin_ready() {
+  request -H "Origin: ${site%/}" -H 'Content-Type: application/json' -d '{"action":"info"}' "$api" |
+    grep -Fq '"repo":"'"${PWD##*/}"'"'
+}
+start() {
+  local check=$1 port=$2 pid
+  shift 2
+  if "$check"; then
+    echo "起動済みのサーバーを使います（$port）。"
+    return
+  fi
+  if curl --noproxy '*' -s --max-time 2 -o /dev/null "http://localhost:$port/"; then
+    fail "ポート $port は別のサーバーが使用中です。"
+  fi
+  "$@" &
+  pid=$!
+  children+=("$pid")
+  for ((i=0; i<240; i++)); do
+    if "$check"; then return; fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.25
+  done
+  fail "ポート $port で起動できませんでした。"
+}
+
+start site_ready 1314 hugo server -s site --renderToMemory --port 1314 --config "config.yaml,$work/local.yaml"
+if [[ $mode == *admin ]]; then
+  start admin_ready 8082 env MODE=fs GIT_REPO_DIRECTORY="$PWD" PORT=8082 BIND_HOST=127.0.0.1 ORIGIN="${site%/}" npx --yes decap-server@3.12.1
+fi
+echo "$url"
+if [[ $mode == open-* ]]; then
+  if command -v xdg-open >/dev/null; then xdg-open "$url"
+  elif command -v open >/dev/null; then open "$url"
+  else echo '上の URL をブラウザーで開いてください。'; fi
+fi
+if (( ${#children[@]} )); then
+  echo 'この端末を開いたままにしてください。停止するには Ctrl+C を押します。'
+  wait -n
+fi

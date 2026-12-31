@@ -2,6 +2,8 @@
 set positional-arguments
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
+export PATH := env("PATH") + ":" + env("HOME") + "/.local/share/mise/shims"
+
 # 利用できるコマンドを表示する。
 @default:
     just --list
@@ -11,12 +13,24 @@ bootstrap:
     tools/bootstrap
 
 # 手元の開発環境を準備する。
-setup:
+setup: bootstrap
     tools/setup
 
 # 手元でウェブサイトを表示する。
 server:
-    tools/server
+    tools/server server
+
+# サイトとローカル編集用の Decap サーバーを起動する。
+admin:
+    tools/server admin
+
+# 手元のサイトを起動し、ブラウザーで開く。
+open-site:
+    tools/server open-site
+
+# 手元の管理画面を起動し、ブラウザーで開く。
+open-admin:
+    tools/server open-admin
 
 # Hugo でウェブサイトを生成する。
 build:
