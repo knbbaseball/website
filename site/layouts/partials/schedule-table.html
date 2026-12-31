@@ -21,8 +21,9 @@
         <td>{{ .time }}</td>
         <td>{{ .description }}</td>
         <td>
-          {{ if .location_url }}
-            <a href=" {{ .location_url }}"> {{ .location_text }}</a>
+          {{ $url := strings.TrimSpace (.location_url | default "") }}
+          {{ if $url }}
+            <a href="{{ $url }}">{{ .location_text }}</a>
           {{ else }}
             {{ .location_text }}
           {{ end }}
