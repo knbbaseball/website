@@ -6,7 +6,7 @@
 - [管理画面](https://knbbaseball.netlify.app/admin/)
 - [GitHub リポジトリ](https://github.com/knbbaseball/website)
 
-管理画面の操作と問題への対処は [管理画面の利用・トラブル対応](cms-guide.md) を参照してください。
+日々の更新は[投稿担当者の手引き](editor-guide.md)、アカウント管理と障害対応は[管理者の手引き](cms-guide.md)、画面とコードの対応や復旧手順は[開発者の手引き](developer-guide.md)を参照してください。
 
 ## 全体の流れ
 
