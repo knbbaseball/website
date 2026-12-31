@@ -3,7 +3,7 @@
     <tbody>
       {{ range .Paginator.Pages.ByPublishDate.Reverse }}
         <tr>
-          <th class="data-table__date"><time datetime="{{ . }}">{{ dateFormat "2006/01/02" .Date }}</time></th>
+          <th class="data-table__date"><time datetime="{{ dateFormat "2006-01-02" .Date }}">{{ dateFormat "2006/01/02" .Date }}</time></th>
           <td>
             <a href="{{ .RelPermalink }}"><strong class="data-table__post-title">{{ .Title }}</strong></a>
             {{ if ne .Params.tags nil }}
