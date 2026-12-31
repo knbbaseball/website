@@ -1,9 +1,6 @@
-#!/usr/bin/env bash
-# Read-only follow-up audit. Run from the original website checkout.
-set -euo pipefail
-export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
-umask 077
-exec python3 - "$@" <<'PY'
+#!/usr/bin/env python3
+"""元の作業ディレクトリから履歴整理後の状態を読み取り専用で監査する。"""
+
 import argparse
 import collections
 import json
@@ -14,13 +11,15 @@ import shutil
 import subprocess
 import sys
 
-P = argparse.ArgumentParser(description='Audit surviving optimized-image originals and publication risks; no writes or push.')
-P.add_argument('backup', type=Path)
-P.add_argument('output', type=Path)
-P.add_argument('commit', help='Original image-only optimization commit')
-P.add_argument('--details', action='store_true', help='Print all surviving blob/path records as JSON lines')
-P.add_argument('--github', action='store_true', help='Read branch rules and open PRs using authenticated gh CLI')
-args = P.parse_args()
+
+def parse_args():
+    parser = argparse.ArgumentParser(description='Audit surviving optimized-image originals and publication risks; no writes or push.')
+    parser.add_argument('backup', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('commit', help='Original image-only optimization commit')
+    parser.add_argument('--details', action='store_true', help='Print all surviving blob/path records as JSON lines')
+    parser.add_argument('--github', action='store_true', help='Read branch rules and open PRs using authenticated gh CLI')
+    return parser.parse_args()
 
 
 def require(ok, message):
@@ -98,7 +97,7 @@ def complete(repo):
     require(not list((common / 'objects/pack').glob('*.promisor')) and not git(repo, 'for-each-ref', 'refs/replace').strip(), 'Partial clone or replacement refs')
 
 
-def github_review(source):
+def github_review(source, check_github):
     print('\nGitHub protection and PR review:')
     url = git(source, 'remote', 'get-url', 'origin').decode().strip()
     match = re.fullmatch(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?', url)
@@ -109,7 +108,7 @@ def github_review(source):
     print(f'  https://github.com/{name}/pulls')
     print(f'  https://github.com/{name}/settings/branches')
     print(f'  https://github.com/{name}/settings/rules')
-    if not args.github or not shutil.which('gh'):
+    if not check_github or not shutil.which('gh'):
         print('MANUAL: use the URLs above, or rerun with --github and authenticated gh CLI.')
         return
     commands = [
@@ -132,6 +131,15 @@ def github_review(source):
 
 
 def main():
+    os.umask(0o077)
+    # Git の任意ロック、置換オブジェクトの参照、不足オブジェクトの自動取得を無効にする。
+    os.environ.update(
+        LC_ALL='C',
+        GIT_OPTIONAL_LOCKS='0',
+        GIT_NO_REPLACE_OBJECTS='1',
+        GIT_NO_LAZY_FETCH='1',
+    )
+    args = parse_args()
     for name in ('GIT_DIR','GIT_WORK_TREE','GIT_COMMON_DIR','GIT_INDEX_FILE','GIT_OBJECT_DIRECTORY','GIT_ALTERNATE_OBJECT_DIRECTORIES','GIT_NAMESPACE','GIT_CONFIG_COUNT','GIT_CONFIG_PARAMETERS'):
         require(name not in os.environ, f'Unset {name} before audit')
     source = Path(os.fsdecode(git('.', 'rev-parse', '--show-toplevel').strip())).resolve(strict=True)
@@ -221,14 +229,15 @@ def main():
         print(f'  {ref.decode()} {sha.decode()} | {len(retained):,} selected originals | {size_text(sum(sizes[x] for x in retained))}')
     if len(saved) > 1:
         print('REVIEW: non-main refs may retain old objects even after main is rewritten. Do not delete them automatically.')
-    github_review(source)
+    github_review(source, args.github)
     require(live_refs(source) == saved and oid(source,'refs/heads/main^{commit}') == old and oid(output,'refs/heads/main^{commit}') == new and refs(output) == {b'refs/heads/main':new}, 'Repository baseline changed during audit')
     print('\nAUDIT COMPLETE. Findings are not publication approval. No refs or files changed; no push performed.')
     print('Manual: compare visual site output, review open PRs/branch rules, keep CMS editing suspended before publication.')
 
-try:
-    main()
-except (ValueError, OSError, subprocess.CalledProcessError) as exc:
-    print(f'AUDIT FAILED: {exc}', file=sys.stderr)
-    sys.exit(1)
-PY
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f'AUDIT FAILED: {exc}', file=sys.stderr)
+        sys.exit(1)
